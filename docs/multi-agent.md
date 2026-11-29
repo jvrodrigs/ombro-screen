@@ -49,14 +49,15 @@ evento confirmar.
 
 ## O agente dos layouts de um agente só
 
-Os layouts do Ombro, Minimal v2 e clássico mostram **um** agente, escolhido para cada um (na página **Tela** do app,
-em "Agente deste layout", ou no `config.json`):
+Os layouts Automático, Clássico e Minimal mostram **um** agente, escolhido para cada um (na página **Aparência** do
+app, em "Agente deste layout", ou no `config.json`):
 
 ```json
 {"agente_auto": "automatic", "agente_classico": "codex", "agente_minimal": "opencode"}
 ```
 
-- `agente_auto` vale para os layouts `auto` e `ombro` (são o mesmo desenho); o clássico e o Minimal v2 têm a deles.
+- `agente_auto` vale para o Automático (`auto`, e o nome antigo `ombro`); o Clássico (`agente_classico`) e o
+  Minimal (`agente_minimal`, do layout `minimal-v2`) têm a deles.
   Sem a chave, o Claude: os quadros são os de sempre. Muda na hora, sem reiniciar.
 - Valores: `claude`, `codex`, `cursor`, `opencode` ou `automatic` (não confundir com o *layout* `auto`).
 - **`automatic`:** entre os agentes ligados com uma sessão que não esteja desconectada, o da sessão que mais precisa

@@ -128,7 +128,7 @@ Horários em ISO 8601, hora local, sem fuso, como no resto do Ombro.
 | --- | --- | --- |
 | `config.update` | `changes` (objeto, obrigatório), `persist` (padrão `true`) | valida, põe em uso o que vale na hora e, com `persist`, grava no `config.json` |
 | `display.set_brightness` | `value` (0–100, obrigatório), `persist` (padrão `false`) | muda o brilho da tela USB na hora |
-| `display.set_layout` | `layout` (obrigatório), `persist` (padrão `false`) | troca o layout na hora: `auto`, `ombro`, `minimal-v2`, `multiagente` ou `classico` |
+| `display.set_layout` | `layout` (obrigatório), `persist` (padrão `false`) | troca o layout na hora: `auto`, `classico`, `minimal-v2` (Minimal) ou `multiagente`. O nome antigo `ombro` ainda é aceito e vira `auto` (a resposta traz `auto`) |
 
 Toda a configuração que não é caminho de pasta pode mudar por aqui. `config.schema` devolve a lista, que é a
 fonte da verdade (`ombro/preferencias.py`); o Ombro.app monta a tela de ajustes a partir dela, sem lista própria.
@@ -137,10 +137,10 @@ fonte da verdade (`ombro/preferencias.py`); o Ombro.app monta a tela de ajustes 
 | --- | --- | --- |
 | `display` | `brilho`, `girar` (a tela física gira 180°), `paisagem` (o layout clássico deitado, 480×320, em vez de em pé, 320×480) | na hora |
 | `display` | `usb`, `revisao`, `transporte`, `porta` (`AUTO` ou `/dev/cu.<nome>`), `porta_sim` (1024–65535) | ao reiniciar |
-| `appearance` | `layout` (todos, incluindo o `classico`), `cor_mascote`, `cor_modo` (`agente`, `sorteada`) | na hora |
+| `appearance` | `layout` (`auto`, `classico`, `minimal-v2`, `multiagente`; `ombro`, fora das `choices`, é aceito e vira `auto`; um `config.json` com ele abre sem ser reescrito), `cor_mascote`, `cor_modo` (`agente`, `sorteada`) | na hora |
 | `avatars` | `avatares.claude`, `avatares.codex`, `avatares.cursor`, `avatares.padrao` (`padrao`, `aleatorio` ou o id de um avatar do catálogo), `avatar_sorteio` (`inicio`, `sessao`) | na hora |
 | `avatars` | `cores_avatares.<id>` (um por avatar do catálogo): `"default"`, `"rgb"` ou `"#RRGGBB"` (normalizado); `null` remove a entrada e o avatar volta a herdar `cor_mascote`/`cor_modo`. Em `config.get`, `values.cores_avatares` é o mapa `{id: valor}` | na hora |
-| `appearance` | `agente_auto` (layouts `auto` e `ombro`), `agente_classico`, `agente_minimal` (`automatic`, `claude`, `codex`, `cursor`, `opencode`; padrão `claude`): o agente de cada layout de um agente, ver [multi-agent.md](multi-agent.md#o-agente-dos-layouts-de-um-agente-só) | na hora |
+| `appearance` | `agente_auto` (layout `auto`), `agente_classico`, `agente_minimal` (`automatic`, `claude`, `codex`, `cursor`, `opencode`; padrão `claude`): o agente de cada layout de um agente, ver [multi-agent.md](multi-agent.md#o-agente-dos-layouts-de-um-agente-só) | na hora |
 | `appearance` | `intervalo` (0,05–10 s, ou `null` para o padrão do layout) | na hora |
 | `appearance` | `pacote_animacao` (`vivo`, o padrão, ou `classico`) | gravado na hora; entra em uso na hora sem atividade, ou quando a atividade terminar (ver `animation`) |
 | `multi_agent` | `vista`, `foco`, `rotacao`, `intervalo_rotacao` | na hora |

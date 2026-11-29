@@ -23,7 +23,7 @@ Claude **parou por erro**. Com os hooks do Ombro ligados, ele passa a distinguir
 | `Stop`, `SessionStart`, `SessionEnd` | limpam o que ficou para trás |
 
 Um evento só vale se for mais novo que o status atual da sessão no arquivo, então um hook atrasado não
-desfaz o que os arquivos dizem. Os layouts do Ombro e Minimal v2 continuam mostrando "esperando", como
+desfaz o que os arquivos dizem. Os layouts Automático e Minimal continuam mostrando "esperando", como
 antes; a diferença aparece no layout multiagente.
 
 ### Como ligar

@@ -4,7 +4,7 @@
   python3 tela.py                 simulador no navegador (http://localhost:5680)
   python3 tela.py --demo          simulador com dados inventados
   python3 tela.py --usb           manda para a tela de verdade
-  python3 tela.py                 layout do Ombro (480x320 deitada, com o cloud); é o padrão
+  python3 tela.py                 layout Automático (480x320 deitada, com o cloud); é o padrão
   python3 tela.py --paisagem --layout classico   o painel antigo (anéis, CPU, GPU, rede e disco)
   python3 tela.py --demo --demo-ciclo 7          o cloud passa por todos os estados, 7 s cada
   python3 tela.py --png quadro.png    salva um quadro e sai
@@ -22,7 +22,7 @@ AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
 
 from config import (  # noqa: E402
-    LAYOUTS, NOMES_LAYOUT, PROVIDERS, TRANSPORTES, VISTAS, ConfigInvalida, OmbroConfig, resolver,
+    LAYOUTS, NOMES_ANTIGOS_DE_LAYOUT, NOMES_LAYOUT, PROVIDERS, TRANSPORTES, VISTAS, ConfigInvalida, OmbroConfig, resolver,
 )
 from logging_config import curto, logger, sem_casa  # noqa: E402
 from logging_config import configurar as configurar_logs  # noqa: E402
@@ -57,13 +57,13 @@ def argumentos(argv=None, prog: str | None = None, descricao: str | None = None)
     p.add_argument("--demo", action="store_true", default=None, help="usar dados inventados")
     p.add_argument("--sem-macmon", action=sim_nao, help="não usar o macmon (só psutil)")
     p.add_argument("--claude-dir", help="pasta de configuração do Claude Code (padrão: ~/.claude)")
-    p.add_argument("--layout", choices=LAYOUTS,
-                   help="ombro (480x320 deitada, com o cloud; é o padrão), minimal-v2 (o mesmo conteúdo, mais limpo, "
+    p.add_argument("--layout", type=lambda v: NOMES_ANTIGOS_DE_LAYOUT.get(v, v), choices=LAYOUTS,
+                   help="auto (480x320 deitada, com o cloud; é o padrão), minimal-v2 (Minimal: o mesmo conteúdo, mais limpo, "
                         "com CPU e RAM em barras), multiagente (Claude Code, Codex, Cursor e OpenCode juntos) "
                         "ou classico (o painel antigo, que respeita --paisagem)")
     p.add_argument("--vista", choices=VISTAS, help="no layout multiagente: overview (padrão), focus ou attention")
     p.add_argument("--foco", choices=PROVIDERS, help="no layout multiagente, com --vista focus: qual agente")
-    p.add_argument("--intervalo", type=float, help="segundos entre quadros (padrão: 1 no clássico, 0,2 no ombro)")
+    p.add_argument("--intervalo", type=float, help="segundos entre quadros (padrão: 1 no clássico, 0,2 nos layouts com o cloud)")
     p.add_argument("--demo-ciclo", type=float, metavar="SEG", help="com --demo: troca de cenário a cada SEG segundos")
     p.add_argument("--cor-mascote", metavar="#HEX", help="cor fixa do cloud (padrão: sorteia uma a cada estado)")
     p.add_argument("--porta-sim", type=int, help="porta do simulador (padrão 5680)")

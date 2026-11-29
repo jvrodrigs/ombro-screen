@@ -72,8 +72,8 @@ ESQUEMA: Tuple[Opcao, ...] = (
     # o agente de cada layout de um agente; cada um guarda o seu, e trocar de layout não muda os outros
     *(Opcao(f"agente_{chave}", "appearance", "enum", f"o agente {nome}: um fixo, ou \"automatic\" (o que mais precisa "
             "de você agora)", True, AGENTES_DE_LAYOUT)
-      for chave, nome in (("auto", "do layout do Ombro (auto e ombro)"), ("classico", "do layout clássico"),
-                          ("minimal", "do layout Minimal v2"))),
+      for chave, nome in (("auto", "do layout Automático"), ("classico", "do layout Clássico"),
+                          ("minimal", "do layout Minimal"))),
     Opcao("cor_mascote", "appearance", "color", "cor fixa do avatar (#RRGGBB; vale por cima do cor_modo; null: segue o cor_modo)",
           True, nulo=True),
     Opcao("cor_modo", "appearance", "enum", "cor do avatar: a do agente, ou sorteada a cada troca de estado", True,

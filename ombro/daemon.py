@@ -35,7 +35,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from config import (AVATAR_CHAVES, CHAVES_VISIVEIS, LAYOUTS, PERSISTENTES, PROVIDERS, VISTAS, ConfigInvalida, OmbroConfig,
+from config import (AVATAR_CHAVES, CHAVES_VISIVEIS, LAYOUTS_ACEITOS, PERSISTENTES, PROVIDERS, VISTAS, ConfigInvalida, OmbroConfig,
                     arquivo_padrao, pasta_ombro)
 from core.models import Activity, Attention
 from core.resumo import resumir_provider
@@ -419,7 +419,7 @@ class Daemon:
             Metodo("display.set_brightness", self.m_brilho,
                    {"value": Param(int, obrigatorio=True, minimo=0, maximo=100), "persist": Param(bool)}, admin=True),
             Metodo("display.set_layout", self.m_layout,
-                   {"layout": Param(str, obrigatorio=True, opcoes=LAYOUTS), "persist": Param(bool)}, admin=True),
+                   {"layout": Param(str, obrigatorio=True, opcoes=LAYOUTS_ACEITOS), "persist": Param(bool)}, admin=True),
         ]
         return {m.nome: m for m in lista}
 
@@ -507,7 +507,7 @@ class Daemon:
         return {"file": curto(arq), "file_exists": arq.exists(), "values": valores,
                 "providers_enabled": {pid: pid in cfg.providers for pid in PROVIDERS},
                 "editable": list(preferencias.EDITAVEIS), "live": list(preferencias.AO_VIVO),
-                "layouts_live": list(LAYOUTS), "views": list(VISTAS),
+                "layouts_live": list(LAYOUTS_ACEITOS), "views": list(VISTAS),
                 # `values` é o que está em uso; `pending`, o que está gravado e só vale ao reiniciar o ombrod
                 "pending": dict(confirmado.pendentes), "revision": confirmado.revisao, "instance": self._instancia,
                 "animation": self._animacao()}

@@ -19,7 +19,7 @@ from ombro.app import SEM_TELA_S, Aplicacao
 from ombro.daemon import Daemon
 from ombro.ipc import ErroIPC
 
-TAMANHO = {"auto": (480, 320), "ombro": (480, 320), "minimal-v2": (480, 320), "multiagente": (480, 320)}
+TAMANHO = {"auto": (480, 320), "minimal-v2": (480, 320), "multiagente": (480, 320)}
 
 
 class TelaFalsa:
@@ -117,9 +117,9 @@ class Layouts(Rodando):
             self.assertEqual(img.size, TAMANHO.get(layout, (320, 480)), layout)  # o clássico, em pé por padrão
             vistos[layout] = img.tobytes()
             self.assertEqual(self.no_arquivo()["layout"], layout)
-        # cada layout desenha um quadro diferente (auto é o do Ombro)
-        for a in ("ombro", "minimal-v2", "multiagente", "classico"):
-            for b in ("ombro", "minimal-v2", "multiagente", "classico"):
+        # cada layout desenha um quadro diferente
+        for a in LAYOUTS:
+            for b in LAYOUTS:
                 if a < b:
                     self.assertNotEqual(vistos[a], vistos[b], (a, b))
 
@@ -155,9 +155,9 @@ class Layouts(Rodando):
     def test_alternar_muitas_vezes_termina_no_ultimo(self):
         d, app = self.daemon()
         for _ in range(4):
-            for layout in ("classico", "minimal-v2", "multiagente", "ombro"):
+            for layout in ("classico", "minimal-v2", "multiagente", "auto"):
                 d.m_layout({"layout": layout, "persist": True})
-        self.assertEqual((app.cfg.layout, self.no_arquivo()["layout"]), ("ombro", "ombro"))
+        self.assertEqual((app.cfg.layout, self.no_arquivo()["layout"]), ("auto", "auto"))
         self.assertEqual(self.quadro_novo(app).size, (480, 320))
         self.assertEqual(d.m_config_get({})["revision"], 16)
 
@@ -347,7 +347,7 @@ class Concorrencia(Rodando):
 
         def pedir(i):
             try:
-                mud = {"layout": ("classico", "minimal-v2", "multiagente", "ombro")[i % 4], "girar": i % 2 == 0}
+                mud = {"layout": ("classico", "minimal-v2", "multiagente", "auto")[i % 4], "girar": i % 2 == 0}
                 respostas.append((mud, d.m_config_update({"changes": mud})))
             except Exception as e:  # noqa: BLE001
                 erros.append(e)
@@ -411,7 +411,7 @@ class TelaLentaDeVerdade(Rodando):
         d, app = self.daemon(tela, layout="minimal-v2")
         self.assertIsNotNone(tela.interromper)  # o laço ligou o aviso de "há pedido"
         tempos = []
-        for layout in ("classico", "multiagente", "ombro", "minimal-v2", "classico", "minimal-v2"):
+        for layout in ("classico", "multiagente", "auto", "minimal-v2", "classico", "minimal-v2"):
             t0 = time.monotonic()
             r = d.m_layout({"layout": layout})  # antes, o 2º pedido esperava o quadro inteiro e estourava o prazo
             tempos.append(time.monotonic() - t0)

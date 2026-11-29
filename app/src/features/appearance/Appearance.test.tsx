@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { fakeApi, renderApp } from "../../test/render";
 import { createMockApi, mockSchema } from "../../services/mock";
+import type { OmbroApi } from "../../services/api";
 import type { ConfigValue } from "../../types/ombro";
 
 const grupo = () => screen.findByRole("group", { name: "Agentes visíveis" });
@@ -12,16 +13,16 @@ const opcoesDoFoco = () => [...foco().options].map((o) => o.textContent);
 const conjunto = (...v: string[]) =>
   Object.fromEntries(["claude", "codex", "cursor", "opencode"].map((p) => [`multi_${p}`, v.includes(p)]));
 
-/** O mock já com um conjunto e outras preferências em uso. */
-async function apiCom(mudancas: Record<string, ConfigValue>) {
+/** O mock já no Multiagente (os controles dele só aparecem nesse layout), com um conjunto e outras preferências. */
+async function apiCom(mudancas: Record<string, ConfigValue> = {}, over: Partial<OmbroApi> = {}) {
   const base = createMockApi();
-  await base.configUpdate(mudancas, true);
-  return fakeApi({ configGet: base.configGet, configUpdate: base.configUpdate });
+  await base.configUpdate({ layout: "multiagente", ...mudancas }, true);
+  return fakeApi({ configGet: base.configGet, configUpdate: base.configUpdate, ...over });
 }
 
 describe("agentes visíveis no Multiagente", () => {
   it("mostra os quatro, marcados como o ombrod confirmou, e manda as quatro chaves juntas", async () => {
-    const api = fakeApi();
+    const api = await apiCom();
     renderApp(api, "appearance");
     for (const nome of ["Claude Code", "Codex", "Cursor", "OpenCode"]) expect(await caixa(nome)).toBeChecked();
     await userEvent.click(await caixa("Codex"));
@@ -44,7 +45,7 @@ describe("agentes visíveis no Multiagente", () => {
   });
 
   it("se o ombrod recusa, a marcação não muda e o erro aparece", async () => {
-    const api = fakeApi({ configUpdate: () => Promise.reject({ kind: "validation", message: "não consegui gravar" }) });
+    const api = await apiCom({}, { configUpdate: () => Promise.reject({ kind: "validation", message: "não consegui gravar" }) });
     renderApp(api, "appearance");
     await userEvent.click(await caixa("Codex"));
     expect(await screen.findByRole("alert")).toHaveTextContent("não consegui gravar");
@@ -52,14 +53,14 @@ describe("agentes visíveis no Multiagente", () => {
   });
 
   it("diz quem está indisponível, sem desmarcar", async () => {
-    renderApp(fakeApi(), "appearance");
+    renderApp(await apiCom(), "appearance");
     expect(await within(await grupo()).findByText("integração não configurada")).toBeInTheDocument(); // o Cursor do mock
     expect(await caixa("Cursor")).toBeChecked();
   });
 
   it("um ombrod sem estas chaves não mostra o controle", async () => {
     const antigo = { ...mockSchema, options: mockSchema.options.filter((o) => !o.key.startsWith("multi_")) };
-    renderApp(fakeApi({ configSchema: () => Promise.resolve(antigo) }), "appearance");
+    renderApp(await apiCom({}, { configSchema: () => Promise.resolve(antigo) }), "appearance");
     await screen.findByLabelText("Agente em foco");
     await waitFor(() => expect(opcoesDoFoco()).toHaveLength(5));
     expect(screen.queryByRole("group", { name: "Agentes visíveis" })).toBeNull();

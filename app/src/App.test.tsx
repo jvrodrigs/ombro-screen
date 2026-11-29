@@ -131,7 +131,7 @@ describe("ligar e desligar um agente", () => {
 describe("tela e preferências", () => {
   it("layout troca na hora pelo ombrod", async () => {
     const api = fakeApi();
-    renderApp(api, "display");
+    renderApp(api, "appearance");
     const multi = await screen.findByRole("radio", { name: /Multiagente/ });
     await userEvent.click(multi);
     expect(api.configUpdate).toHaveBeenCalledWith({ layout: "multiagente" }, true);

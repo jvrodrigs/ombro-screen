@@ -162,8 +162,8 @@ No app: **Aparência > Avatares**. No `config.json`:
 
 ## De quem é o mascote agora
 
-- Layouts do Ombro e Minimal v2: o Claude Code (e, no aleatório por sessão, a sessão que espera você, senão a
-  que trabalha, senão a mais recente).
+- Layouts de um agente: o agente do layout, o Claude Code por padrão (e, no aleatório por sessão, a sessão que
+  espera você, senão a que trabalha, senão a mais recente).
 - Multiagente: o agente mais urgente (erro, aprovação, esperando você); senão o da visão em foco; senão o único
   que trabalha, ou o único com sessões; senão o Ombro (`default`).
 - Alerta e reset vêm dos limites do Claude: nesses estados o mascote é o do Claude, mesmo no multiagente.

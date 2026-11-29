@@ -141,7 +141,7 @@ export const mockSchema: ConfigSchema = {
     { key: "paisagem", group: "display", type: "boolean", description: "layout clássico deitado (480x320) em vez de em pé (320x480)", live: true, nullable: false },
     { key: "girar", group: "display", type: "boolean", description: "girar a tela 180°", live: true, nullable: false },
     { key: "porta_sim", group: "display", type: "integer", description: "porta do simulador em localhost", live: false, nullable: false, min: 1024, max: 65535 },
-    { key: "layout", group: "appearance", type: "enum", description: "o modelo de tela", live: true, nullable: false, choices: ["auto", "ombro", "classico", "minimal-v2", "multiagente"] },
+    { key: "layout", group: "appearance", type: "enum", description: "o modelo de tela", live: true, nullable: false, choices: ["auto", "classico", "minimal-v2", "multiagente"] },
     ...["agente_auto", "agente_classico", "agente_minimal"].map((key) => ({
       key, group: "appearance", type: "enum" as const, description: "o agente do layout", live: true, nullable: false,
       choices: ["automatic", "claude", "codex", "cursor", "opencode"],
@@ -290,7 +290,8 @@ export function createMockApi(): OmbroApi {
     }
     const live = new Set(config.live);
     const pending = { ...(config.pending ?? {}) };
-    for (const [k, v] of Object.entries(changes)) {
+    for (const [k, pedido] of Object.entries(changes)) {
+      const v = k === "layout" && pedido === "ombro" ? "auto" : pedido; // o nome antigo, como no ombrod
       if (live.has(k)) {
         aplicar(k, v);
         delete pending[k];

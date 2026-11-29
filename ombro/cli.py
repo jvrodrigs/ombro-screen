@@ -219,7 +219,8 @@ def cmd_display(args) -> int:
         if r["restart_required"]:  # só quando o ombrod ainda não está mostrando a tela
             _saida(args, r, f"layout {args.valor}: {'gravado; ' if args.persist else ''}vale quando o ombrod começar a mostrar a tela")
         else:
-            _saida(args, r, f"layout: {args.valor}" + (" (gravado no config.json)" if args.persist else " (até reiniciar)")
+            em_uso = r.get("values", {}).get("layout", args.valor)  # um nome antigo volta como o que ficou em uso
+            _saida(args, r, f"layout: {em_uso}" + (" (gravado no config.json)" if args.persist else " (até reiniciar)")
                    + _adiado(r))
         return 0
     if acao == "preview":

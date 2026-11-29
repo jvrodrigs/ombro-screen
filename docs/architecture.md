@@ -18,7 +18,7 @@ core/state.py              StateStore: consolida, separa por provider, descobre 
         ├──► core/events.py        EventBus: avisa as mudanças ──► log de depuração
         │                                                     └──► core/persistence.py (SQLite)
         ▼
-apresentacao.py            o estado do Claude no formato dos layouts Ombro, Minimal v2 e clássico (UsoClaude)
+apresentacao.py            o estado do Claude no formato dos layouts Automático, Minimal e Clássico (UsoClaude)
 core/resumo.py             o resumo de todos os agentes, para o layout multiagente
         ▼
 mascote.py + layout_*.py / render.py      decidem o estado do cloud e desenham

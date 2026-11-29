@@ -139,6 +139,14 @@ class ComDaemon(unittest.TestCase):
         codigo, out, _ = rodar("display", "status", "--json")
         self.assertEqual((json.loads(out)["layout"], json.loads(out)["orientation"]), ("classico", "portrait"))
 
+    def test_display_layout_com_o_nome_antigo(self):
+        codigo, out, _ = rodar("display", "layout", "ombro")
+        self.assertEqual(codigo, 0, out)
+        self.assertIn("layout: auto", out)  # o nome antigo é aceito e a resposta diz o que ficou em uso
+        self.assertEqual(json.loads(rodar("display", "status", "--json")[1])["layout"], "auto")
+        escolhas = {o["key"]: o for o in json.loads(rodar("config", "schema", "--json")[1])["options"]}["layout"]["choices"]
+        self.assertEqual(escolhas, ["auto", "classico", "minimal-v2", "multiagente"])
+
     def test_config_e_health(self):
         codigo, out, _ = rodar("config", "--json")
         self.assertIn("brilho", json.loads(out)["editable"])

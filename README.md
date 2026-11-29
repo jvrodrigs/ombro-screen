@@ -6,19 +6,19 @@
 <p align="center">O uso do Claude Code e do seu Mac numa telinha USB, com um cloud que reage ao que o Claude está fazendo.</p>
 
 <p align="center">
-  <img src="docs/tela.png" width="480" alt="A tela do Ombro Screen no layout Minimal v2, com dados de demonstração">
+  <img src="docs/tela.png" width="480" alt="A tela do Ombro Screen no layout Minimal, com dados de demonstração">
 </p>
 
 ---
 
-O uso do Claude Code, o CPU e a RAM do Mac numa telinha USB de 3,5" deitada (480×320), com um mascote, o **cloud**, que reage ao que o Claude está fazendo. A imagem acima é o layout **Minimal v2** (`--layout minimal-v2`) com dados de demonstração (`--demo`); o layout do Ombro continua sendo o padrão (os dois lado a lado na [seção 2](#layout-minimal-v2)).
+O uso do Claude Code, o CPU e a RAM do Mac numa telinha USB de 3,5" deitada (480×320), com um mascote, o **cloud**, que reage ao que o Claude está fazendo. A imagem acima é o layout **Minimal** (`--layout minimal-v2`) com dados de demonstração (`--demo`); o **Automático** continua sendo o padrão (os dois lado a lado na [seção 2](#layout-minimal)).
 
 - **Uso do plano**: sessão de 5 h e semana, com o horário em que cada uma reinicia
 - **Hoje**: tokens gastos, tokens de saída, sessões abertas e a curva de tokens por hora
-- **Sistema**: CPU e RAM; no Minimal v2, em barras proporcionais à RAM total real do Mac, com cores por nível e a Memory Pressure do macOS
+- **Sistema**: CPU e RAM; no Minimal, em barras proporcionais à RAM total real do Mac, com cores por nível e a Memory Pressure do macOS
 - **Aviso**: qual projeto espera você e há quanto tempo (ou "nenhuma sessão aguardando")
 - **Cloud**: ocioso, trabalhando, esperando, alerta, reset ou concluído, cada um com a sua animação
-- **Três layouts**: o do Ombro (padrão), o Minimal v2 e o clássico (o painel antigo, com GPU, rede e disco)
+- **Quatro layouts**: Automático (o padrão), Clássico (o painel antigo, com GPU, rede e disco), Minimal e Multiagente
 
 Tudo sai de arquivos locais: não usa a API nem lê credenciais.
 
@@ -30,8 +30,8 @@ mostrando antes o que muda), mostra a prévia da telinha e cuida do serviço em 
 
 - **Painel**: agentes (cada um com o seu avatar), sessões, quem espera você, limites de uso com o horário de reset, tokens de hoje, CPU e RAM
 - **Agentes**: instalar, conferir, reparar e remover as integrações do Claude Code, Codex e Cursor
-- **Tela**: a prévia ao vivo do que a telinha mostra (o mesmo desenho, sem a tela USB), layout, orientação, brilho e hardware. Layout, girar 180°, clássico deitado e brilho mudam na hora, sem reiniciar nada
-- **Aparência**: o avatar de cada agente (galeria com doze, ou aleatório), o pacote de animações do mascote (Vivo ou Clássico, nos seis estados, para todos os agentes), a cor e o layout multiagente (quais agentes aparecem, a visão, o foco e a alternância)
+- **Tela**: a prévia ao vivo do que a telinha mostra (o mesmo desenho, sem a tela USB), a conexão, a resolução, o brilho, o giro de 180° e o hardware. Brilho e giro mudam na hora, sem reiniciar nada
+- **Aparência**: o layout da telinha, o agente de cada layout de um agente, o Clássico deitado, os controles do Multiagente (quais agentes aparecem, a visão, o foco e a alternância), o avatar de cada agente (galeria com doze, ou aleatório), o pacote de animações do mascote (Vivo ou Clássico, nos seis estados, para todos os agentes) e a cor. Cada controle aparece só no layout em que vale
 - **Diagnóstico** (o `ombro doctor`, com relatório para issues) e **Ajustes**
 - **Menu Bar**: o cloud com o resumo; notificações opcionais quando uma sessão espera você
 
@@ -121,11 +121,11 @@ python3 tela.py --demo --demo-ciclo 7    # o cloud passa por todos os estados, 7
 
 Abre `http://localhost:5680` no navegador. Para salvar um quadro: `python3 tela.py --png quadro.png`.
 
-O layout do Ombro é o padrão e é sempre 480×320. O painel antigo (anéis, GPU, rede, disco) continua disponível com `--layout classico`; nele, `--paisagem` deita a tela.
+O layout Automático (`auto`) é o padrão e é sempre 480×320. O painel antigo (anéis, GPU, rede, disco) continua disponível com `--layout classico`; nele, `--paisagem` deita a tela.
 
-Esses layouts mostram o Claude Code por padrão; cada um pode mostrar o Codex, o Cursor, o OpenCode ou o agente que mais precisa de você (página **Tela** do app; ver [docs/multi-agent.md](docs/multi-agent.md#o-agente-dos-layouts-de-um-agente-só)).
+Esses layouts mostram o Claude Code por padrão; cada um pode mostrar o Codex, o Cursor, o OpenCode ou o agente que mais precisa de você (página **Aparência** do app; ver [docs/multi-agent.md](docs/multi-agent.md#o-agente-dos-layouts-de-um-agente-só)).
 
-### Layout Minimal v2
+### Layout Minimal
 
 ```bash
 python3 tela.py --layout minimal-v2              # no simulador
@@ -133,15 +133,15 @@ python3 tela.py --usb --layout minimal-v2        # na tela
 ```
 
 <p align="center">
-  <img src="docs/layouts.png" width="760" alt="O layout do Ombro e o Minimal v2 lado a lado, com os mesmos dados de demonstração">
+  <img src="docs/layouts.png" width="760" alt="Os layouts Automático e Minimal lado a lado, com os mesmos dados de demonstração">
 </p>
 
-O mesmo conteúdo do layout do Ombro, mais limpo: cabeçalho com o estado (o mesmo do cloud), as duas barras de uso alinhadas, tokens hoje, saída e sessões em três colunas com ícones, a seção **Sistema** (com o macOS e a RAM total do seu Mac) com **CPU e RAM em barras proporcionais**, tokens por hora e quem espera você. O layout do Ombro continua sendo o padrão; para deixar o Minimal v2 fixo, use `"layout": "minimal-v2"` no arquivo de configuração (seção 7).
+O mesmo conteúdo do layout Automático, mais limpo: cabeçalho com o estado (o mesmo do cloud), as duas barras de uso alinhadas, tokens hoje, saída e sessões em três colunas com ícones, a seção **Sistema** (com o macOS e a RAM total do seu Mac) com **CPU e RAM em barras proporcionais**, tokens por hora e quem espera você. O Automático continua sendo o padrão; para deixar o Minimal fixo, use `"layout": "minimal-v2"` no arquivo de configuração (seção 7). O id continua `minimal-v2`.
 
-- É desenhado direto em 480×320 (o do Ombro desenha em 960×640 e reduz), então o texto sai nítido no tamanho real. Só o cloud e a linha de tokens por hora são desenhados maiores e reduzidos, para as curvas não serrilharem.
+- É desenhado direto em 480×320 (o Automático desenha em 960×640 e reduz), então o texto sai nítido no tamanho real. Só o cloud e a linha de tokens por hora são desenhados maiores e reduzidos, para as curvas não serrilharem.
 - A RAM é a usada sobre o **total real do seu Mac** (8, 16, 18, 24, 32, 36, 64 GB…), lido do sistema. O nome e a versão do sistema ("macOS 27.0") também vêm do próprio Python, sem programa externo.
 - Os ícones (tokens, saída, sessões e sistema) são desenhados em traço fino pelo próprio Ombro: não dependem de a fonte ter emoji.
-- Custo: desenhar um quadro leva ≈ 1,8 ms (o do Ombro, ≈ 4,3 ms), porque a parte que não muda é reaproveitada entre quadros. Na tela de verdade, o processo usou ≈ 3,4 % de um núcleo (o layout do Ombro, ≈ 5,1 %, medidos do mesmo jeito).
+- Custo: desenhar um quadro leva ≈ 1,8 ms (o Automático, ≈ 4,3 ms), porque a parte que não muda é reaproveitada entre quadros. Na tela de verdade, o processo usou ≈ 3,4 % de um núcleo (o Automático, ≈ 5,1 %, medidos do mesmo jeito).
 - Cores das barras (o texto também muda, para não depender só da cor):
 
 | Barra | Normal | Atenção (amarelo) | Crítico (vermelho) |
@@ -249,7 +249,7 @@ python3 tela.py --usb --revisao A
 - `--girar` se ela aparecer de cabeça para baixo no case: gira a tela física 180°. Os dados e o desenho são os mesmos (a prévia do app e o simulador mostram o quadro de pé).
 - `--paisagem` é só do layout clássico: deitado (480×320) em vez de em pé (320×480). Os outros layouts são sempre deitados e ignoram a opção.
 - `--brilho 30` é o padrão: a revisão A esquenta acima de 50 %.
-- `--intervalo 0.2` é o padrão do layout do Ombro (5 quadros por segundo). O cloud anima, então o ritmo é maior que no painel clássico (1 por segundo).
+- `--intervalo 0.2` é o padrão dos layouts com o cloud (5 quadros por segundo). O cloud anima, então o ritmo é maior que no painel clássico (1 por segundo).
 - Feche outros programas que usem a tela (o app do fabricante, por exemplo): só um processo consegue abrir a porta serial.
 
 **Cabo solto ou tela desligada:** o programa não fecha. Ele avisa no terminal, tenta de novo a cada 3 s e, quando a tela volta, reconfigura brilho e orientação e manda o quadro inteiro. Também dá para iniciar com a tela desconectada: ela começa a mostrar assim que for plugada.
@@ -473,8 +473,8 @@ agentes, os hooks e o layout multiagente estão na seção 9; o ombrod, a IPC e 
 | `layout_multiagente.py` | O layout multiagente (`--layout multiagente`): visão geral, foco e atenção |
 | `config.py` | Padrões, arquivo de configuração e validação das opções, resolvidos num lugar só |
 | `logging_config.py` | Formato dos logs, `--debug` e o filtro que evita repetir o mesmo aviso |
-| `layout_ombro.py` | O layout do Ombro (480×320): texto, barras, curva de tokens, aviso e o cloud |
-| `layout_minimal_v2.py` | O layout Minimal v2 (`--layout minimal-v2`), com CPU e RAM em barras e a política de cores |
+| `layout_ombro.py` | O desenho do layout Automático (480×320): texto, barras, curva de tokens, aviso e o cloud |
+| `layout_minimal_v2.py` | O layout Minimal (`--layout minimal-v2`), com CPU e RAM em barras e a política de cores |
 | `mascote.py` | O mascote: qual estado mostrar e qual avatar e cor usar; o movimento, o desenho e as trocas vêm do mascotinhos (o pacote de animações escolhido, `vivo` por padrão, nos seis estados) |
 | `ombro/animacoes.py` | O pacote de animações: o escolhido, o em uso (`animacao.json`) e quando é seguro trocar (sem atividade em nenhum agente) |
 | `avatares.py`, `avatars/` | Os avatares (formato do open-bot-avatar): o catálogo, a geometria para a telinha e a escolha por agente |

@@ -29,8 +29,12 @@ VERSAO = 1  # versão do formato do arquivo
 
 REVISOES = ("A", "B", "C", "D", "WEACT_A")
 TRANSPORTES = ("auto", "usb", "serial")
-LAYOUTS = ("auto", "ombro", "classico", "minimal-v2", "multiagente")
-NOMES_LAYOUT = {"auto": "do Ombro", "ombro": "do Ombro", "classico": "clássico", "minimal-v2": "Minimal v2",
+# os ids aceitos num config.json, na linha de comando e na IPC. "ombro" é um nome antigo de "auto" (o mesmo desenho):
+# continua aceito e vira "auto" ao ser lido, mas não se oferece mais. "minimal-v2" é o id do layout Minimal
+LAYOUTS_ACEITOS = ("auto", "ombro", "classico", "minimal-v2", "multiagente")
+NOMES_ANTIGOS_DE_LAYOUT = {"ombro": "auto"}
+LAYOUTS = tuple(x for x in LAYOUTS_ACEITOS if x not in NOMES_ANTIGOS_DE_LAYOUT)  # os que se escolhem
+NOMES_LAYOUT = {"auto": "automático", "ombro": "automático", "classico": "clássico", "minimal-v2": "Minimal",
                 "multiagente": "multiagente"}
 PROVIDERS = ("claude", "codex", "cursor", "opencode")  # na ordem em que aparecem na tela
 VISTAS = ("overview", "focus", "attention")  # visões do layout multiagente
@@ -82,7 +86,7 @@ class OmbroConfig:
     claude_dir: str | None = None
     # o que aparece
     layout: str = "auto"
-    intervalo: float | None = None  # None: 0,2 s no layout do Ombro, 1 s no clássico
+    intervalo: float | None = None  # None: 0,2 s nos layouts com o cloud, 1 s no clássico
     cor_mascote: str | None = None  # "#RRGGBB": cor fixa, vale por cima do cor_modo
     cor_modo: str = "agente"  # "agente": a cor de cada agente; "sorteada": uma cor nova a cada troca de estado
     # avatares (avatars/ e avatares.py); no arquivo: {"avatars": {"claude": "sereno", "default": ..., "random": "sessao"}}
@@ -238,6 +242,7 @@ def validar(nome: str, v, base: Path | None = None):
     if nome == "transporte":
         return _escolha(nome, v, TRANSPORTES)
     if nome == "layout":
+        v = NOMES_ANTIGOS_DE_LAYOUT.get(v, v) if isinstance(v, str) else v
         return _escolha(nome, v, LAYOUTS)
     if nome in ("agente_auto", "agente_classico", "agente_minimal"):
         return _escolha(nome, v, AGENTES_DE_LAYOUT)

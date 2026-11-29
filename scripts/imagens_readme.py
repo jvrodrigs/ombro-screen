@@ -1,7 +1,7 @@
 """Gera as imagens do README a partir do desenho de verdade (o mesmo do `tela.py --demo --png`):
 
-  docs/tela.png          o layout Minimal v2, 480x320
-  docs/layouts.png       o layout do Ombro e o Minimal v2 lado a lado
+  docs/tela.png          o layout Minimal, 480x320
+  docs/layouts.png       os layouts Automático e Minimal lado a lado
   docs/multiagente.png   o multiagente: visão geral e atenção
   docs/avatares.png      os avatares (avatars/) como a telinha os desenha, cada um num estado
 
@@ -83,8 +83,8 @@ def galeria() -> Image.Image:
 if __name__ == "__main__":
     minimal = quadro(layout="minimal-v2")
     minimal.save(DOCS / "tela.png")
-    lado_a_lado([("Ombro", "padrão: python3 tela.py", quadro(layout="ombro")),
-                 ("Minimal v2", "python3 tela.py --layout minimal-v2", minimal)]).save(DOCS / "layouts.png")
+    lado_a_lado([("Automático", "padrão: python3 tela.py", quadro(layout="auto")),
+                 ("Minimal", "python3 tela.py --layout minimal-v2", minimal)]).save(DOCS / "layouts.png")
     lado_a_lado([("Visão geral", "python3 tela.py --layout multiagente", quadro(layout="multiagente", vista="overview")),
                  ("Atenção", "--layout multiagente (vista attention)", quadro(layout="multiagente", vista="attention"))]
                 ).save(DOCS / "multiagente.png")

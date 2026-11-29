@@ -17,6 +17,7 @@ from unittest import mock
 import avatares
 import mascote
 from config import ConfigInvalida, OmbroConfig, ler_arquivo, resolver, validar
+from logging_config import curto
 from ombro import movimento, preferencias
 from ombro.ipc import ErroIPC
 from ombro.movimento import MovimentoReduzido
@@ -24,6 +25,41 @@ from ombro.app import Aplicacao
 from tests.test_config_ao_vivo import Rodando
 
 IDS = tuple(avatares.catalogo().ids())
+LEITURAS = 20  # leituras da IPC em cada ponto em que a escrita para
+
+
+class _Parada:
+    """Um ponto em que uma thread do teste para até ser liberada."""
+
+    def __init__(self):
+        self.chegou, self.soltar = threading.Event(), threading.Event()
+
+    def parar(self):
+        self.chegou.set()
+        if not self.soltar.wait(5):
+            raise AssertionError("o teste não liberou a parada")
+
+
+class _Tarefa(threading.Thread):
+    """Roda `fn` numa thread e guarda o que ela devolveu ou levantou; fim() entrega isso ao teste."""
+
+    def __init__(self, fn):
+        super().__init__(daemon=True)
+        self.fn, self.resultado, self.erro = fn, None, None
+
+    def run(self):
+        try:
+            self.resultado = self.fn()
+        except BaseException as e:  # noqa: BLE001 - volta para o teste em fim()
+            self.erro = e
+
+    def fim(self):
+        self.join(5)
+        if self.is_alive():
+            raise AssertionError("a thread do teste não terminou")
+        if self.erro is not None:
+            raise self.erro
+        return self.resultado
 
 
 class NoArquivo(unittest.TestCase):
@@ -448,81 +484,100 @@ class NaAplicacao(Rodando):
         d.m_config_update({"changes": {"cores_avatares.cubo": "rgb"}, "persist": False})  # e um válido depois confirma
         self.assertEqual(d.m_providers({})["avatar_colors"], {"cubo": "rgb", "sereno": "#112233"})
 
-    def _leituras_durante(self, d, atualizar):
-        """Roda `atualizar` (uma thread, com a gravação travada) e lê config.get e providers.list sem parar até ela acabar:
-        devolve todas as leituras (mapa de config.get, revisão, instância, mapa de providers.list)."""
-        leituras, fim = [], threading.Event()
+    def _ler(self, d):
+        """config.get e, depois, providers.list: (mapa, revisão, instância, mapa de providers.list)."""
+        c, p = d.m_config_get({}), d.m_providers({})
+        return dict(c["values"]["cores_avatares"]), c["revision"], c["instance"], dict(p["avatar_colors"])
 
-        def ler():
-            while not fim.is_set():
-                c, p = d.m_config_get({}), d.m_providers({})
-                leituras.append((dict(c["values"]["cores_avatares"]), c["revision"], c["instance"], dict(p["avatar_colors"])))
-
-        leitor = threading.Thread(target=ler)
+    def _ler_em_paralelo(self, d):
+        """LEITURAS leituras em outra thread. Um número fixo: um leitor girando sem parar disputa a CPU (e o GIL) com
+        o laço, que tem prazo para atender o config.update."""
+        leitor = _Tarefa(lambda: [self._ler(d) for _ in range(LEITURAS)])
         leitor.start()
-        try:
-            atualizar()
-        finally:
-            fim.set()
-            leitor.join(5)
-        return leituras
+        return leitor.fim()
 
     def test_config_get_e_providers_publicam_o_mesmo_estado_confirmado_durante_a_gravacao(self):
         """R8-03: com a gravação travada (e depois com sucesso ou falha), nenhuma leitura mostra o mapa provisório com a
-        revisão de antes, nem config.get diverge de providers.list; o mapa e a revisão são sempre do mesmo estado."""
+        revisão de antes, nem config.get diverge de providers.list; o mapa e a revisão são sempre do mesmo estado.
+
+        A escrita para em pontos marcados (antes de gravar; depois de gravar ou de desfazer, ainda sem publicar) e as
+        leituras acontecem com ela parada. Uma última começa antes da publicação e termina depois."""
         d, app = self.daemon(layout="minimal-v2")
         instancia = d.m_config_get({})["instance"]
         antes = d.m_config_get({})
         self.assertEqual((antes["values"]["cores_avatares"], antes["revision"]), ({}, 0))
         for falha in (False, True):
-            entrou, soltar = threading.Event(), threading.Event()
-            real = preferencias.gravar
-
-            def gravar_travado(*a, **k):
-                entrou.set()
-                soltar.wait(5)
-                if falha:
-                    raise OSError(28, "No space left on device")
-                return real(*a, **k)
-
-            def atualizar():
-                with mock.patch.object(preferencias, "gravar", gravar_travado):
-                    t = threading.Thread(target=lambda: self._tentar(d, {"cores_avatares.cubo": "rgb"}))
-                    t.start()
-                    self.assertTrue(entrou.wait(5))
-                    self.assertEqual(dict(app.cfg.cores_avatares), {"cubo": "rgb"})  # o provisório está em uso no app
-                    c, p = d.m_config_get({}), d.m_providers({})  # e mesmo assim os leitores veem o confirmado
-                    self.assertEqual((c["values"]["cores_avatares"], c["revision"], p["avatar_colors"]), ({}, 0 if not falha else d._revisao, {}))
-                    soltar.set()
-                    t.join(5)
-
-            rev0 = d.m_config_get({})["revision"]
-            leituras = self._leituras_durante(d, atualizar)
-            self.assertTrue(leituras)
-            depois = d.m_config_get({})
-            if falha:
-                self.assertEqual((depois["values"]["cores_avatares"], depois["revision"]), ({}, rev0))  # nada mudou
-                permitidos = [({}, rev0)]
-            else:
-                self.assertEqual((depois["values"]["cores_avatares"], depois["revision"]), ({"cubo": "rgb"}, rev0 + 1))
-                permitidos = [({}, rev0), ({"cubo": "rgb"}, rev0 + 1)]
-            for mapa, rev, inst, publicado in leituras:
-                self.assertIn((mapa, rev), permitidos)  # o mapa e a revisão nunca vêm de estados diferentes
-                # providers.list é lido depois (dois pedidos, não um): é o mesmo estado ou o seguinte, nunca um provisório
-                self.assertEqual(inst, instancia)
-                self.assertIn(publicado, [m for m, _ in permitidos])
-                if mapa == {"cubo": "rgb"}:
-                    self.assertEqual(publicado, mapa)
-            soltar.clear()
-            entrou.clear()
+            with self.subTest(falha=falha):
+                self._publica_so_o_confirmado(d, app, instancia, falha)
             d.m_config_update({"changes": {"cores_avatares.cubo": None}})  # volta ao vazio para a próxima volta
             d.m_config_update({"changes": {"cores_avatares.cubo": None}, "persist": False})
 
-    def _tentar(self, d, mudancas):
-        try:
-            d.m_config_update({"changes": mudancas})
-        except ErroIPC:
-            pass
+    def _publica_so_o_confirmado(self, d, app, instancia, falha):
+        pedido = {"cubo": "rgb"}
+        rev0 = d.m_config_get({})["revision"]
+        velho = ({}, rev0, instancia, {})
+        novo = velho if falha else (pedido, rev0 + 1, instancia, pedido)
+        gravando, publicando, lendo = _Parada(), _Parada(), _Parada()
+        gravar, desfazer = preferencias.gravar, d._desfazer
+
+        def gravar_travado(*a, **k):
+            gravando.parar()  # em uso no app, nada no arquivo
+            if falha:
+                raise OSError(28, "No space left on device")
+            feito = gravar(*a, **k)
+            publicando.parar()  # no arquivo, ainda sem publicar
+            return feito
+
+        def desfazer_travado(cfg_antes):
+            feito = desfazer(cfg_antes)
+            publicando.parar()  # desfeito, o update ainda sem responder
+            return feito
+
+        escrita = _Tarefa(lambda: d.m_config_update({"changes": {"cores_avatares.cubo": "rgb"}}))
+        atravessa = _Tarefa(lambda: self._ler(d))
+
+        def curto_travado(caminho):
+            if threading.current_thread() is atravessa:
+                lendo.parar()  # no meio do config.get: o estado já foi escolhido, a resposta ainda não está montada
+            return curto(caminho)
+
+        with mock.patch.object(preferencias, "gravar", gravar_travado), \
+                mock.patch.object(d, "_desfazer", desfazer_travado), mock.patch("ombro.daemon.curto", curto_travado):
+            try:
+                escrita.start()
+                self.assertTrue(gravando.chegou.wait(5), f"a escrita não chegou à gravação: {escrita.erro!r}")
+                self.assertEqual(dict(app.cfg.cores_avatares), pedido)  # o provisório está em uso no app
+                self.assertEqual(self._ler_em_paralelo(d), [velho] * LEITURAS)  # e os leitores veem o confirmado
+
+                gravando.soltar.set()
+                self.assertTrue(publicando.chegou.wait(5), f"a escrita não chegou ao fim: {escrita.erro!r}")
+                self.assertEqual(dict(app.cfg.cores_avatares), {} if falha else pedido)
+                self.assertEqual(self._ler_em_paralelo(d), [velho] * LEITURAS)
+
+                atravessa.start()
+                self.assertTrue(lendo.chegou.wait(5), f"a leitura não parou no meio: {atravessa.erro!r}")
+                publicando.soltar.set()
+                if falha:
+                    with self.assertRaises(ErroIPC) as erro:
+                        escrita.fim()
+                    self.assertIn("Nada mudou", str(erro.exception))
+                else:
+                    resposta = escrita.fim()
+                    self.assertEqual((resposta["values"], resposta["revision"]), ({"cores_avatares.cubo": "rgb"}, rev0 + 1))
+                lendo.soltar.set()
+                # o config.get que atravessou a publicação é todo de antes; o providers.list pedido depois, o de agora
+                self.assertEqual(atravessa.fim(), (velho[0], velho[1], instancia, novo[3]))
+            finally:  # mesmo com uma asserção falhando: ninguém fica parado, e as threads acabam antes de desfazer os mocks
+                for parada in (gravando, publicando, lendo):
+                    parada.soltar.set()
+                for tarefa in (escrita, atravessa):
+                    if tarefa.ident is not None:
+                        tarefa.join(5)
+
+        self.assertEqual(self._ler_em_paralelo(d), [novo] * LEITURAS)
+        self.assertEqual(dict(app.cfg.cores_avatares), novo[0])
+        no_arquivo = self.no_arquivo() if self.arquivo.exists() else {}
+        self.assertEqual(no_arquivo.get("cores_avatares", {}), novo[0])
 
     def test_persist_false_confirma_na_hora_e_preferencias_alheias_seguem(self):
         d, app = self.daemon(layout="minimal-v2")

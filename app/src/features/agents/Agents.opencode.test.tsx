@@ -32,7 +32,16 @@ describe("o mascote e o fim sem confirmação", () => {
     expect(depois({ working: 0, waiting: 0, errors: 0, ...p } as Retrato)).toBe("ocioso");
   });
 
-  it("os outros agentes (sem o contador) seguem como antes", () => {
+  // o ombrod publica o contador para todos os agentes; a mesma regra vale para o cartão de cada um
+  it.each(["claude", "codex", "cursor"] as const)("o cartão do %s não comemora uma sessão que sumiu", (id) => {
+    const base = mockProviders().find((p) => p.id === id)!;
+    const antes = step(EMPTY_MEMORY, { ...base, state: "trabalhando", working: 1, waiting: 0, errors: 0, unconfirmed: 3, quotas: null }, 0);
+    const sumiu = { ...base, state: "sem_sessoes" as const, working: 0, waiting: 0, errors: 0, unconfirmed: 4, quotas: null };
+    expect(current(step(antes, sumiu, 1000), 1001)).toBe("ocioso");
+    expect(current(step(antes, { ...sumiu, state: "ocioso", unconfirmed: 3 }, 1000), 1001)).toBe("concluido");
+  });
+
+  it("um ombrod sem o contador segue como antes", () => {
     const antes = step(EMPTY_MEMORY, { state: "trabalhando", working: 1, waiting: 0, errors: 0 }, 0);
     expect(current(step(antes, { state: "ocioso", working: 0, waiting: 0, errors: 0 }, 1000), 1001)).toBe("concluido");
   });

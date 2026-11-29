@@ -31,7 +31,7 @@ mostrando antes o que muda), mostra a prévia da telinha e cuida do serviço em 
 - **Painel**: agentes (cada um com o seu avatar), sessões, quem espera você, limites de uso com o horário de reset, tokens de hoje, CPU e RAM
 - **Agentes**: instalar, conferir, reparar e remover as integrações do Claude Code, Codex e Cursor
 - **Tela**: a prévia ao vivo do que a telinha mostra (o mesmo desenho, sem a tela USB), layout, orientação, brilho e hardware. Layout, girar 180°, clássico deitado e brilho mudam na hora, sem reiniciar nada
-- **Aparência**: o avatar de cada agente (galeria com doze, ou aleatório), o pacote de animações do mascote (Vivo ou Clássico, nos seis estados, para todos os agentes), a cor e o layout multiagente
+- **Aparência**: o avatar de cada agente (galeria com doze, ou aleatório), o pacote de animações do mascote (Vivo ou Clássico, nos seis estados, para todos os agentes), a cor e o layout multiagente (quais agentes aparecem, a visão, o foco e a alternância)
 - **Diagnóstico** (o `ombro doctor`, com relatório para issues) e **Ajustes**
 - **Menu Bar**: o cloud com o resumo; notificações opcionais quando uma sessão espera você
 
@@ -375,8 +375,8 @@ python3 -m ombro integrations install codex             # com backup; desfaz com
 
 A instalação muda só as entradas do Ombro (o resto do arquivo fica), não duplica nada ao repetir e guarda um
 backup antes; detalhes em [docs/integrations.md](docs/integrations.md). Para ligar à mão, ou entender cada
-evento: [Claude Code](docs/providers/claude.md), [Codex](docs/providers/codex.md) e [Cursor](docs/providers/cursor.md). Visões, rotação, prioridades e o
-transporte dos eventos: [docs/multi-agent.md](docs/multi-agent.md).
+evento: [Claude Code](docs/providers/claude.md), [Codex](docs/providers/codex.md) e [Cursor](docs/providers/cursor.md). Agentes visíveis, visões,
+alternância, prioridades e o transporte dos eventos: [docs/multi-agent.md](docs/multi-agent.md).
 
 | O que o Ombro mostra | Claude Code | Codex | Cursor |
 | --- | --- | --- | --- |

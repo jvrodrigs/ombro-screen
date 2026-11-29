@@ -159,6 +159,9 @@ export const mockSchema: ConfigSchema = {
     { key: "avatar_sorteio", group: "avatars", type: "enum", description: "o aleatório: um por inicialização, ou um por sessão", live: true, nullable: false, choices: ["inicio", "sessao"] },
     { key: "pacote_animacao", group: "appearance", type: "enum", description: "o pacote de animações do mascote, no app e na telinha", live: true, nullable: false, choices: ["vivo", "classico"] },
     { key: "intervalo", group: "appearance", type: "number", description: "segundos entre quadros (null: o padrão do layout)", live: true, nullable: true, min: 0.05, max: 10 },
+    ...(["claude", "codex", "cursor", "opencode"] as const).map((p) => ({
+      key: "multi_" + p, group: "multi_agent", type: "boolean" as const, description: "mostrar " + p + " no Multiagente", live: true, nullable: false,
+    })),
     { key: "vista", group: "multi_agent", type: "enum", description: "visão do layout multiagente", live: true, nullable: false, choices: ["overview", "focus", "attention"] },
     { key: "foco", group: "multi_agent", type: "enum", description: "o agente da visão focus", live: true, nullable: true, choices: ["claude", "codex", "cursor", "opencode"] },
     { key: "rotacao", group: "multi_agent", type: "boolean", description: "alternar sozinho entre a visão geral e cada agente", live: true, nullable: false },
@@ -182,6 +185,7 @@ export function mockConfig(): ConfigInfo {
       layout: "auto", paisagem: false, porta: "AUTO", porta_sim: 5680, providers: ["claude", "codex", "cursor", "opencode"],
       revisao: "A", rotacao: false, sem_macmon: false, transporte: "auto", usb: false, vista: "overview",
       pacote_animacao: "vivo", agente_auto: "claude", agente_classico: "claude", agente_minimal: "claude",
+      multi_claude: true, multi_codex: true, multi_cursor: true, multi_opencode: true,
     },
     providers_enabled: { claude: true, codex: true, cursor: true, opencode: true },
     editable: mockSchema.options.map((o) => o.key),

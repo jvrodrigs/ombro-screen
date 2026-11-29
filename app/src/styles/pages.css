@@ -265,6 +265,25 @@
   padding: 6px 8px;
 }
 .toggle-row + .field,
+/* as caixas dos agentes visíveis: um fieldset sem a moldura do navegador */
+fieldset.agent-checks {
+  border-width: 1px 0 0;
+  margin: 0;
+  padding-left: 0;
+  padding-right: 0;
+  min-width: 0;
+}
+.agent-check {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.field .agent-check label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 400;
+}
 .field + .toggle-row {
   border-top: 1px solid var(--border);
 }

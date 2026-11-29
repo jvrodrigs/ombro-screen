@@ -35,7 +35,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from config import AVATAR_CHAVES, LAYOUTS, PERSISTENTES, PROVIDERS, VISTAS, ConfigInvalida, OmbroConfig, arquivo_padrao, pasta_ombro
+from config import (AVATAR_CHAVES, CHAVES_VISIVEIS, LAYOUTS, PERSISTENTES, PROVIDERS, VISTAS, ConfigInvalida, OmbroConfig,
+                    arquivo_padrao, pasta_ombro)
 from core.models import Activity, Attention
 from core.resumo import resumir_provider
 from logging_config import SoQuandoMuda, curto, logger, sem_casa
@@ -291,8 +292,11 @@ class Daemon:
                 "condition": snap.condition if snap else None,  # o que a integração diz de si (hoje, o OpenCode)
                 "condition_detail": snap.condition_detail if snap else None,
                 "version": snap.version if snap else None,
-                # só quem conta as perdas publica o contador: o app não comemora um "concluído" por uma delas
-                **({"unconfirmed": snap.unconfirmed, "disconnected_sessions": r.desconectadas,
+                # trabalho perdido sem um fim confirmado (core/selecao.Fins, mais o que o próprio provider conta): o app
+                # não comemora um "concluído" por uma perda
+                **({"unconfirmed": snap.unconfirmed + (app.fins.perdas.get(pid, 0) if hasattr(app, "fins") else 0)}
+                   if snap else {}),
+                **({"disconnected_sessions": r.desconectadas,
                     "unknown_sessions": sum(s.activity is Activity.UNKNOWN and not s.disconnected for s in lista)}
                    if snap and pid == "opencode" else {}),
                 "errors": r.erros, "quota_max_percent": r.quota_max,
@@ -335,6 +339,8 @@ class Daemon:
         d["layout"] = (app.cfg if app else self.cfg).layout
         # nos layouts de um agente, o do último quadro desenhado (o mesmo da prévia); null no multiagente
         d["agent"] = getattr(app, "agente_publicado", None)
+        # no multiagente, o que o último quadro resolveu (conjunto, visão, foco, motivo, mascote); null nos outros
+        d["multi"] = getattr(app, "multi_publicado", None) if d["layout"] == "multiagente" else None
         d["last_frame_at"] = _iso(app.ultimo_quadro_em) if app else None
         sujeito = getattr(app, "sujeito_atual", None)
         if isinstance(sujeito, tuple):  # quem o mascote representa agora, e com qual avatar (v1: campo novo)
@@ -486,7 +492,9 @@ class Daemon:
         valores = {}
         for k in sorted(PERSISTENTES):
             v = getattr(cfg, k)
-            if isinstance(v, Path) or (k == "claude_dir" and v):
+            if k in CHAVES_VISIVEIS:
+                v = preferencias.valor(cfg, k)  # o que vale agora, mesmo sem a chave no arquivo
+            elif isinstance(v, Path) or (k == "claude_dir" and v):
                 v = curto(v)
             elif k == "avatares":
                 v = {chave: cfg.avatar(chave) for chave in AVATAR_CHAVES}  # todas, com "padrao" no que falta

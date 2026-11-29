@@ -130,7 +130,7 @@ export interface ProviderInfo {
   disconnected_sessions?: number;
   condition_detail?: string | null;
   version?: string | null;
-  /** Sessões que deixaram de trabalhar sem um fim confirmado (só quem conta isso publica). */
+  /** Sobe quando uma sessão deixa de trabalhar sem um fim confirmado: o app não comemora um "concluído" por isso. */
   unconfirmed?: number;
   id: ProviderId;
   name?: string;
@@ -250,6 +250,18 @@ export interface DisplayStatus {
   url?: string | null;
   /** O agente do layout de um agente no último quadro desenhado; null no multiagente (ou antes do primeiro quadro). */
   agent?: { selected: string; effective: ProviderId | null; condition: ProviderState | "desligado" | "sem_agente" } | null;
+  /** No multiagente, o que o último quadro desenhado resolveu; null nos outros layouts. */
+  multi?: {
+    selected: ProviderId[];
+    providers: { id: ProviderId; state: ProviderState | "desligado"; eligible: boolean }[];
+    configured: { view: string; focus: ProviderId | null; rotate: boolean };
+    view: "overview" | "focus" | "attention";
+    focus: ProviderId | null;
+    focus_source: "manual" | "automatic" | "rotation" | null;
+    reason: "configured" | "urgent" | "rotation";
+    notice: "outside_selection" | "no_eligible" | null;
+    subject: ProviderId | null;
+  } | null;
   /** Quem o mascote da telinha representa agora, com qual avatar, estado e cor. */
   mascot?: { avatar: string; provider: ProviderId | null; state: string; color: string; package?: string };
 }

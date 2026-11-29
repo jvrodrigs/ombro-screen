@@ -24,8 +24,8 @@ from pathlib import Path
 from typing import Dict, Iterable, Optional, Tuple
 
 import avatares
-from config import (AGENTES_DE_LAYOUT, AVATAR_CHAVES, LAYOUTS, PACOTES_ANIMACAO, PROVIDERS, REVISOES, TRANSPORTES,
-                    VERSAO, VISTAS, ConfigInvalida, validar, valor_cor_avatar)
+from config import (AGENTES_DE_LAYOUT, AVATAR_CHAVES, CHAVES_VISIVEIS, LAYOUTS, PACOTES_ANIMACAO, PROVIDERS, REVISOES,
+                    TRANSPORTES, VERSAO, VISTAS, ConfigInvalida, validar, valor_cor_avatar)
 
 from .arquivos import assinatura, gravar_atomico
 
@@ -84,6 +84,9 @@ ESQUEMA: Tuple[Opcao, ...] = (
     Opcao("pacote_animacao", "appearance", "enum", "o pacote de animações do mascote, no app e na telinha; com um "
           "agente trabalhando ou esperando você, a troca espera a atividade terminar", True, PACOTES_ANIMACAO),
     # layout multiagente
+    # quem aparece nele (separado de quem é monitorado); as quatro mudam juntas, e ao menos uma fica ligada
+    *(Opcao(f"multi_{p}", "multi_agent", "boolean", f"mostrar o {nome} no Multiagente", True)
+      for p, nome in (("claude", "Claude Code"), ("codex", "Codex"), ("cursor", "Cursor"), ("opencode", "OpenCode"))),
     Opcao("vista", "multi_agent", "enum", "visão do layout multiagente", True, VISTAS),
     Opcao("foco", "multi_agent", "enum", "o agente da visão focus", True, PROVIDERS, nulo=True),
     Opcao("rotacao", "multi_agent", "boolean", "alternar sozinho entre a visão geral e cada agente", True),
@@ -126,6 +129,8 @@ def valor(cfg, chave: str):
         return cfg.avatar(chave.split(".", 1)[1])
     if chave.startswith("cores_avatares."):
         return cfg.cor_avatar(chave.split(".", 1)[1])  # None: herda as cores globais
+    if chave in CHAVES_VISIVEIS:
+        return chave.split("_", 1)[1] in cfg.visiveis  # o efetivo: sem escolha própria, o que vem dos monitorados
     return getattr(cfg, chave)
 
 
@@ -187,6 +192,12 @@ def validar_mudancas(mudancas: Dict, ligados: Iterable[str] = PROVIDERS) -> Dict
             if (o.minimo is not None and v < o.minimo) or (o.maximo is not None and v > o.maximo):
                 raise ConfigInvalida(f"{chave} deve estar entre {o.minimo:g} e {o.maximo:g} (veio {v!r})")
         limpo[chave] = v
+    visiveis = [limpo[k] for k in CHAVES_VISIVEIS if k in limpo]
+    if visiveis:
+        if len(visiveis) != len(CHAVES_VISIVEIS):  # uma de cada vez passaria por um conjunto que ninguém pediu
+            raise ConfigInvalida(f"os agentes do Multiagente mudam juntos: envie {', '.join(CHAVES_VISIVEIS)}")
+        if not any(visiveis):
+            raise ConfigInvalida("pelo menos um agente precisa aparecer no Multiagente")
     restantes = {p for p in ligados if limpo.get(f"providers.{p}", True)} | {
         p for p in PROVIDERS if limpo.get(f"providers.{p}") is True}
     if not restantes:

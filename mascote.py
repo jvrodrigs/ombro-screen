@@ -196,13 +196,17 @@ class Mascote(oa.Animador):
         return e[1] if e[0] == "fixa" else self.cor_base
 
     # ---------- a fonte ----------
-    def esquecer_fonte(self) -> None:
+    def lembranca_dos_resets(self) -> dict:
+        """Os horários de reset vistos por último (para quem alterna entre fontes e volta à mesma)."""
+        return dict(self._reseta_ant)
+
+    def esquecer_fonte(self, resets: dict | None = None) -> None:
         """O mascote passa a falar de outra fonte (outro agente, ou o conjunto): o que se lembrava da atividade e dos
         resets da anterior não vale. Sem isto, a troca pareceria um "concluído" ou um reset de plano. O que está na
         tela não é cortado: o próximo estado entra pela mistura de sempre, sem esperar os segundos de calma."""
         self._havia_trabalho = False
         self._terminou_em = None
-        self._reseta_ant = {}
+        self._reseta_ant = dict(resets or {})  # só quando a fonte nova mostra os mesmos limites de antes
         self._reset_ate = 0.0
         self._calmo_desde = float("-inf")
 
@@ -289,7 +293,9 @@ class Mascote(oa.Animador):
         # (de "esperando" direto para parada não conta: você cancelou ou fechou a sessão)
         ativo = u.trabalhando > 0
         # (nem quando o trabalho sumiu sem um fim confirmado: conexão perdida não é "terminou")
-        if self._havia_trabalho and not ativo and not u.esperando and not getattr(u, "sem_confirmacao", False):
+        if getattr(u, "fim_externo", False):  # o Multiagente diz quando terminou (core/selecao.Fins)
+            self._terminou_em = u.terminou_em
+        elif self._havia_trabalho and not ativo and not u.esperando and not getattr(u, "sem_confirmacao", False):
             self._terminou_em = agora
         self._havia_trabalho = ativo
         if u.esperando:

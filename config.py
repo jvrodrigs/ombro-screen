@@ -39,6 +39,9 @@ VISTAS = ("overview", "focus", "attention")  # visões do layout multiagente
 AGENTES_DE_LAYOUT = ("automatic",) + PROVIDERS
 CHAVE_DO_AGENTE = {"auto": "agente_auto", "ombro": "agente_auto", "classico": "agente_classico",
                    "minimal-v2": "agente_minimal"}
+# o conjunto que o Multiagente mostra: uma chave plana por agente (uma chave nova dentro de "multi_agent" impediria uma
+# versão anterior de abrir o arquivo). Sem nenhuma, os agentes monitorados; a que faltar segue o monitorado
+CHAVES_VISIVEIS = tuple(f"multi_{p}" for p in PROVIDERS)
 MIN_ROTACAO = 5.0  # segundos: trocar de visão mais rápido que isso deixa a tela instável
 SO_NA_LINHA_DE_COMANDO = ("demo", "demo_ciclo", "png", "arquivo")  # ações de uma vez, não preferências
 AVATAR_CHAVES = PROVIDERS + ("padrao",)  # um avatar por agente, e o do Ombro (sem agente em foco)
@@ -102,6 +105,11 @@ class OmbroConfig:
     agente_minimal: str = "claude"
     # agentes monitorados e o layout multiagente
     providers: tuple = PROVIDERS  # os ligados; no arquivo: {"providers": {"codex": {"enabled": false}}}
+    # o que o Multiagente mostra (CHAVES_VISIVEIS), separado dos monitorados; None: segue "providers"
+    multi_claude: bool | None = None
+    multi_codex: bool | None = None
+    multi_cursor: bool | None = None
+    multi_opencode: bool | None = None
     vista: str = "overview"  # no arquivo: {"multi_agent": {"view": ...}}
     foco: str | None = None  # o provider da visão "focus" ({"multi_agent": {"focus_provider": ...}})
     rotacao: bool = False  # alternar sozinho entre a visão geral e cada agente ({"auto_rotate": true})
@@ -136,6 +144,17 @@ class OmbroConfig:
         """O agente escolhido para o layout em uso ("claude", ..., "automatic"); None no multiagente."""
         chave = CHAVE_DO_AGENTE.get(self.layout)
         return getattr(self, chave) if chave else None
+
+    @property
+    def conjunto_escolhido(self) -> bool:
+        """Há uma escolha própria de agentes visíveis (e não só a que vem dos monitorados)?"""
+        return any(getattr(self, k) is not None for k in CHAVES_VISIVEIS)
+
+    @property
+    def visiveis(self) -> tuple:
+        """Os agentes que o Multiagente mostra, na ordem da tela, monitorados ou não."""
+        escolhas = ((p, getattr(self, f"multi_{p}")) for p in PROVIDERS)
+        return tuple(p for p, v in escolhas if (p in self.providers if v is None else v))
 
     def avatar(self, chave: str) -> str:
         """A escolha de avatar de um agente (ou "padrao", a do Ombro): "padrao", "aleatorio" ou um id."""
@@ -212,7 +231,7 @@ def validar(nome: str, v, base: Path | None = None):
         return None if v is None else _escolha(nome, v, PROVIDERS)
     if nome == "intervalo_rotacao":
         return _numero(nome, v, MIN_ROTACAO)
-    if nome in ("usb", "paisagem", "girar", "sem_macmon", "nao_abrir", "debug", "demo", "rotacao"):
+    if nome in ("usb", "paisagem", "girar", "sem_macmon", "nao_abrir", "debug", "demo", "rotacao") + CHAVES_VISIVEIS:
         return _bool(nome, v)
     if nome == "revisao":
         return _escolha(nome, v, REVISOES, maiusculas=True)
@@ -421,4 +440,6 @@ def resolver(linha_de_comando: dict, arquivo: Path | None = None) -> tuple[Ombro
     if desconhecidos:
         raise ConfigInvalida(f"opção desconhecida: {', '.join(sorted(desconhecidos))}")
     cfg = replace(cfg, **{k: validar(k, v) for k, v in dados.items()})
+    if cfg.conjunto_escolhido and not cfg.visiveis:
+        raise ConfigInvalida(f"{arq}: pelo menos um agente precisa aparecer no Multiagente ({', '.join(CHAVES_VISIVEIS)})")
     return cfg, avisos

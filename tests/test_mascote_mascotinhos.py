@@ -92,9 +92,11 @@ class SemMovimentoProprio(unittest.TestCase):
         # o avatar com a cor do agente, a decisão de estado e a troca de pacote (que só mistura a pose do pacote de
         # antes com a do novo, com o misturar da biblioteca, e cruza os dois desenhos do oa.desenhar: ver test_animacoes)
         # (+ a cor do corpo por avatar: definir_entradas, cor_atual, _aplicar e _cor_do_estado, só com uma entrada;
-        # + esquecer_fonte, que só apaga a memória de atividade e reset quando o mascote passa a falar de outro agente)
+        # + esquecer_fonte, que só apaga a memória de atividade e reset quando o mascote passa a falar de outro agente,
+        # e lembranca_dos_resets, que só devolve os horários vistos para quando ele volta ao Claude)
         self.assertEqual(proprios, {"usar", "decidir", "usar_pacote", "momento_seguro", "parametros_atuais", "camada",
-                                    "definir_entradas", "cor_atual", "_aplicar", "_cor_do_estado", "esquecer_fonte"})
+                                    "definir_entradas", "cor_atual", "_aplicar", "_cor_do_estado", "esquecer_fonte",
+                                    "lembranca_dos_resets"})
 
     def test_fora_de_uma_troca_de_pacote_a_pose_e_a_do_animador(self):
         m = mascote.Mascote(cor_fixa=(1, 2, 3))

@@ -102,12 +102,64 @@ python3 tela.py --layout multiagente --demo --demo-ciclo 7        # com dados in
   mais relevantes e, no rodapé, a mensagem mais urgente.
 - **Foco:** um agente, só com o que ele de fato informa. Claude: limites de uso, tokens e a curva por hora.
   Codex e Cursor: as sessões, e uma linha dizendo que tokens e limites não vêm deles (nada de barra vazia).
-- **Atenção:** a sessão que mais precisa de você, em destaque. Sem nenhuma, mostra a visão geral.
-- **Rotação** (`"auto_rotate": true`): visão geral → cada agente com sessões → visão geral, a cada
-  `rotate_interval` segundos (mínimo 5). Enquanto alguém precisa de você, a tela fica parada na atenção.
+- **Atenção:** a sessão que mais precisa de você, em destaque. Sem nenhuma, uma tela própria que diz que não há
+  pedido de atenção confirmado.
+
+### Quais agentes aparecem
+
+Os **agentes visíveis** são escolhidos à parte dos monitorados (na página **Aparência**, ou no `config.json`), de um a
+quatro, com quatro chaves no nível principal do arquivo:
+
+```json
+{"multi_claude": true, "multi_codex": true, "multi_cursor": false, "multi_opencode": false}
+```
+
+- Sem nenhuma das chaves, aparecem os monitorados (`providers`), como antes; quem não está instalado fica fora da
+  tela. A chave que faltar no arquivo segue o monitorado.
+- Pela IPC e pelo app as quatro mudam juntas, na hora; um conjunto vazio é recusado (no arquivo também). Pela CLI,
+  que muda uma chave por vez, não dá para mudar o conjunto: use o app ou o arquivo.
+- Com uma escolha sua, cada visível tem a sua linha, com a condição quando não há o que mostrar ("desligado", se ele
+  não é monitorado; "não instalado", "sem notícias"...).
+- Quem não é visível não entra em linhas, contagens, atividade, urgência, rodapé, foco, mascote nem avatar. As
+  **notificações** do app não mudam: continuam valendo para todos os monitorados.
+- Uma versão anterior do Ombro ignora essas chaves (com um aviso no log) e mostra todos os monitorados.
+
+### Qual visão vale agora
+
+O ombrod resolve isso uma vez a cada quadro (`core/selecao.py`) e o desenho, o mascote, o avatar e o
+`display.status.multi` usam o mesmo resultado. A sua preferência nunca é reescrita.
+
+1. **Urgência** de um visível interrompe qualquer visão e mostra a atenção; quando passa, volta o que estava. Vale a
+   confirmada: erro, aprovação ou espera de uma fonte que respondeu agora, ou um limite no fim com número recente. Um
+   limite com número velho aparece na linha (e no mascote), mas não interrompe.
+2. **Alternância** ligada (`auto_rotate`): visão geral → cada **elegível**, a cada `rotate_interval` segundos (mínimo
+   5), ignorando a visão e o foco configurados. Começa pela visão geral. Uma urgência suspende; depois ela retoma o
+   mesmo passo, com o tempo que faltava. Desligar volta na hora ao configurado.
+3. Senão, a **visão configurada** (`view`).
+
+**Elegível** (alternância e foco automático): visível, monitorado, com uma fonte que respondeu agora e pelo menos uma
+sessão de agora. Uma sessão "sem notícias" conta, com esse rótulo.
+
+**Foco:** um agente escolhido (`focus_provider`) fica, mesmo indisponível: a tela diz a condição dele, sem trocar por
+outro. Se ele não está entre os visíveis, a tela diz isso. No automático (`null`), o elegível que mais precisa de
+você (a mesma ordem do `automatic` dos outros layouts: a escolha acompanha a sessão atualizada há menos tempo, então
+pode alternar entre dois que trabalham); sem elegível, a tela diz.
+
+**Mascote e avatar** (com a cor e o pacote de animações de sempre): no foco, o agente em foco; na atenção, quem
+precisa de você; na visão geral, o único visível trabalhando, senão o único com sessões, senão o avatar do Ombro.
+Na visão geral em alerta ou reset, o Claude, que é de quem são os limites. A animação acompanha o mesmo escopo: um
+agente no foco e na atenção; os visíveis na visão geral.
 
 Prioridade de atenção: erro > aguarda aprovação > aguarda você > limite de uso no fim > trabalhando > ocioso.
-O cloud do layout multiagente reage a todos os agentes; nos layouts de um agente só, ao agente do layout.
+
+### Quando é "concluído"
+
+Só com um fim confirmado. Se uma sessão que trabalhava fica sem notícias, some, perde a fonte ou cai numa coleta que
+falhou (em qualquer agente), o trabalho em andamento termina sem comemoração: daquele agente e, na visão geral, do
+conjunto. O próximo trabalho confirmado volta a contar. O reset de um limite não é anunciado depois de uma coleta que
+falhou. O `providers.list` publica esse contador de perdas (`unconfirmed`) de todos os agentes, e o cartão do mascote
+no app segue a mesma regra. Um agente que encerra a sessão antes de o Ombro ver o fim do turno (os dois avisos na
+mesma leitura) também não comemora.
 
 Estados de um agente, todos com texto (não só cor): trabalhando, ocioso, aguarda você, aguarda aprovação,
 parou com erro, limite no fim, sem notícias, sem sessões, **não configurado** (instalado, sem os hooks do

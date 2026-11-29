@@ -467,6 +467,15 @@ mod tests {
     }
 
     #[test]
+    fn os_agentes_visiveis_do_multiagente_passam_juntos_pela_ponte() {
+        let m: Map<String, Value> = serde_json::from_value(
+            json!({"multi_claude": false, "multi_codex": true, "multi_cursor": false, "multi_opencode": false}),
+        )
+        .unwrap();
+        assert!(validate_changes(&m).is_ok());
+    }
+
+    #[test]
     fn cor_do_avatar_aceita_os_ids_do_catalogo_e_recusa_chaves_invalidas() {
         // os ids de verdade: avatars/catalog.json, na raiz do repositório
         let caminho = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../avatars/catalog.json");

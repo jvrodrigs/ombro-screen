@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { Card, Notice, PageHeader, Segmented, Toggle } from "../../components/ui";
 import { useConfig } from "../../hooks/useConfig";
 import { errorMessage } from "../../services/api";
+import { useOmbro } from "../../hooks/useOmbro";
 import { PROVIDER_NAMES } from "../../lib/format";
-import type { ConfigValue } from "../../types/ombro";
+import type { ConfigValue, ProviderInfo } from "../../types/ombro";
 import { Preview } from "../display/Preview";
 import { AvatarSettings } from "../avatars/AvatarSettings";
 import { AnimationSettings } from "./AnimationSettings";
@@ -11,10 +12,31 @@ import { AnimationSettings } from "./AnimationSettings";
 type ModoCor = "agente" | "sorteada" | "fixa";
 
 const VISTAS: Record<string, { label: string; desc: string }> = {
-  overview: { label: "Visão geral", desc: "Os três agentes lado a lado" },
+  overview: { label: "Visão geral", desc: "Os agentes visíveis juntos" },
   focus: { label: "Foco", desc: "Um agente em destaque" },
-  attention: { label: "Atenção", desc: "Quem precisa de você primeiro" },
+  attention: { label: "Atenção", desc: "Quem precisa de você, ou o aviso de que não há pedido confirmado" },
 };
+const AGENTES = ["claude", "codex", "cursor", "opencode"];
+// por que um agente não tem o que mostrar agora (os estados de core/resumo.py)
+const SEM_O_QUE_MOSTRAR: Record<string, string> = {
+  nao_instalado: "não instalado",
+  nao_configurado: "integração não configurada",
+  indisponivel: "a coleta falhou",
+  incompativel: "versão sem suporte",
+  conflito: "origem em conflito",
+  nao_verificado: "não comprovado",
+  coletando: "lendo sessões",
+  sem_plugin: "sem o plugin",
+  desconectado: "desconectado",
+  sem_sessoes: "sem sessões agora",
+};
+
+function condicao(p: ProviderInfo | undefined): string | null {
+  if (!p) return null;
+  if (p.enabled === false) return "desligado em Agentes (não é monitorado)";
+  if (p.installed === false) return SEM_O_QUE_MOSTRAR.nao_instalado;
+  return SEM_O_QUE_MOSTRAR[p.state ?? ""] ?? null;
+}
 const SUGESTOES = ["#DF8559", "#79A9D8", "#83B596", "#E7AF5E", "#C58AD8", "#3D7A4F"];
 
 /** Preferências visuais da telinha, aplicadas pelo ombrod (fonte da verdade) e vistas na prévia real. */
@@ -59,6 +81,26 @@ export function Appearance() {
   };
   const rot = opt.get("intervalo_rotacao");
   const multi = v.layout === "multiagente";
+
+  // os agentes visíveis: só o que o ombrod confirmou; as quatro chaves vão juntas, e ao menos uma fica ligada
+  const { snapshot } = useOmbro();
+  const doAgente = (id: string) => snapshot?.providers?.providers.find((p) => p.id === id);
+  const escolheVisiveis = opt.has("multi_claude");
+  const visiveis = AGENTES.filter((p) => !escolheVisiveis || v["multi_" + p] === true);
+  const alternarVisivel = async (id: string, marcado: boolean) => {
+    setSalvando("visiveis");
+    setErro(null);
+    try {
+      await config.update(Object.fromEntries(AGENTES.map((p) => ["multi_" + p, p === id ? marcado : visiveis.includes(p)])));
+    } catch (e) {
+      setErro(errorMessage(e));
+    } finally {
+      setSalvando(null);
+    }
+  };
+  const foco = typeof v.foco === "string" ? v.foco : "";
+  const focoForaDosVisiveis = foco !== "" && !visiveis.includes(foco);
+  const condicaoDoFoco = foco && !focoForaDosVisiveis ? condicao(doAgente(foco)) : null;
 
   return (
     <>
@@ -137,6 +179,34 @@ export function Appearance() {
                 Estas opções valem quando o layout da tela é o Multiagente (página Tela).
               </p>
             )}
+            {escolheVisiveis && config.config && (
+              <fieldset className="field agent-checks" disabled={salvando === "visiveis"}>
+                <legend className="field-label">Agentes visíveis</legend>
+                {AGENTES.map((p) => {
+                  const marcado = visiveis.includes(p);
+                  const motivo = condicao(doAgente(p));
+                  return (
+                    <div key={p} className="agent-check">
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={marcado}
+                          disabled={marcado && visiveis.length === 1}
+                          onChange={(e) => alternarVisivel(p, e.target.checked)}
+                        />
+                        {PROVIDER_NAMES[p]}
+                      </label>
+                      {motivo && <span className="muted small">{motivo}</span>}
+                    </div>
+                  );
+                })}
+                <p className="muted small">
+                  {visiveis.length === 1
+                    ? "Pelo menos um agente precisa aparecer."
+                    : "Vale só para a tela; quais agentes são monitorados continua na página Agentes."}
+                </p>
+              </fieldset>
+            )}
             <div className="field">
               <span className="field-label">Visão</span>
               <Segmented
@@ -153,18 +223,33 @@ export function Appearance() {
             </div>
             <div className="field">
               <label htmlFor="foco">Agente em foco</label>
-              <select id="foco" value={String(v.foco ?? "")} disabled={salvando === "foco" || !config.config} onChange={(e) => mudar("foco", e.target.value || null)}>
+              <select id="foco" value={foco} disabled={salvando === "foco" || !config.config} onChange={(e) => mudar("foco", e.target.value || null)}>
                 <option value="">Automático</option>
-                {(opt.get("foco")?.choices ?? []).map((c) => (
-                  <option key={String(c)} value={String(c)}>
-                    {PROVIDER_NAMES[String(c)] ?? String(c)}
-                  </option>
-                ))}
+                {(opt.get("foco")?.choices ?? [])
+                  .map(String)
+                  .filter((c) => visiveis.includes(c))
+                  .map((c) => (
+                    <option key={c} value={c}>
+                      {PROVIDER_NAMES[c] ?? c}
+                    </option>
+                  ))}
+                {focoForaDosVisiveis && <option value={foco}>{PROVIDER_NAMES[foco] ?? foco} (fora dos visíveis)</option>}
               </select>
+              {focoForaDosVisiveis && (
+                <p className="muted small" role="status">
+                  O foco escolhido não está entre os agentes visíveis: a telinha diz isso, sem trocar de agente, até você mudar.
+                </p>
+              )}
+              {condicaoDoFoco && (
+                <p className="muted small" role="status">
+                  {PROVIDER_NAMES[foco]}: {condicaoDoFoco}; a telinha mostra a condição, sem trocar de agente.
+                </p>
+              )}
+              {!foco && <p className="muted small">O automático escolhe só entre os visíveis que têm sessão agora.</p>}
             </div>
             <Toggle
               label="Alternar sozinho"
-              description="Passa pela visão geral e por cada agente, um de cada vez."
+              description="Passa pela visão geral e por cada agente visível com sessão. Um pedido para você suspende, e depois ela retoma."
               checked={v.rotacao === true}
               pending={salvando === "rotacao"}
               disabled={!config.config}

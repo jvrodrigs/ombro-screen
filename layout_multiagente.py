@@ -4,13 +4,12 @@
   python3 tela.py --layout multiagente --vista focus --foco claude
   python3 tela.py --layout multiagente --vista attention
 
-Três visões:
+Três visões, só com os agentes visíveis:
   overview   uma linha por agente (estado, sessões e um detalhe), CPU e RAM, a atividade recente
   focus      um agente: só as métricas que ele de fato informa (o Claude tem limites, tokens e a curva;
              Codex e Cursor, as sessões); nada de barra vazia para o que não existe
-  attention  a sessão que mais precisa de você, em destaque; sem nenhuma, volta à visão geral
-Com rotação ligada, alterna visão geral -> cada agente com sessões -> visão geral, e fica parada na
-"attention" enquanto alguém precisa de você (sem piscar entre alertas).
+  attention  a sessão que mais precisa de você, em destaque; sem nenhuma, uma tela que diz isso
+Qual delas vale agora (a configurada, a urgência, a alternância) é decidido em core/selecao.py.
 
 Reaproveita o Minimal v2 (tema, fontes, barras, CPU e RAM, ícones, limites, a curva) e o cloud de
 sempre. A tela é primeiro "planejada" como uma tupla de itens (texto, linha, bloco); se o plano é igual
@@ -30,18 +29,20 @@ from coletores.claude import Janela
 from coletores.hardware import Hardware
 from core.models import Activity, AgentSession, Attention
 from core.resumo import ResumoGlobal, ResumoProvider
+from core.selecao import utilizavel
 from layout_ombro import _desde, _reseta
 from layout_minimal_v2 import CLOUD_H, CLOUD_W, CLOUD_X, CLOUD_Y, X0, X1, Tema, _texto
 from mascote import Mascote
 from render import aviso_uso, tokens
 
 LARGURA, ALTURA = 480, 320
+NOMES = {"claude": "Claude Code", "codex": "Codex", "cursor": "Cursor", "opencode": "OpenCode"}
 COL_ESTADO, COL_DIREITA = 112, 330  # colunas das linhas de agente
 DETALHE_MAX = 36  # caracteres que cabem na linha de detalhe (10 px)
 # as linhas da visão geral: (primeira, passo, nome, detalhe, divisória), conforme quantos agentes aparecem. Com até
 # três, as medidas de sempre; com quatro, linhas mais juntas para o resumo (y 166) continuar no lugar
 LINHAS_GERAL = {3: (36, 42, 11, 27, 39), 4: (33, 32, 8, 21, 28)}
-DETALHE_DA_CONDICAO = {"incompativel": "atualize o OpenCode (2.4.2 ou mais)", "conflito": "veja o Diagnóstico no app",
+DETALHE_DA_CONDICAO = {"desligado": "ligue em Agentes e reinicie", "incompativel": "atualize o OpenCode (2.4.2 ou mais)", "conflito": "veja o Diagnóstico no app",
                        "coletando": "lendo as sessões abertas", "sem_plugin": "ferramenta fechada ou sem o plugin",
                        "nao_verificado": "instância não comprovada: nada lido"}
 # o estado de uma sessão cuja fonte saiu do ar: sempre com "último", nunca como se fosse o de agora
@@ -65,6 +66,7 @@ ROTULOS = {  # estado agregado -> (texto, cor, forma do marcador); o texto diz o
     "sem_plugin": ("sem o plugin", Tema.TERCIARIO, "anel"),
     "nao_verificado": ("não comprovado", Tema.AMARELO, "anel"),
     "desconectado": ("desconectado", Tema.TERCIARIO, "anel"),
+    "desligado": ("desligado", Tema.TERCIARIO, "anel"),
 }
 MOTIVOS = {"erro": "parou com erro", "aprovacao": "aguarda aprovação", "aguardando": "aguarda você",
            "alerta": "limite de uso no fim"}
@@ -92,27 +94,6 @@ def estado_sessao(s: AgentSession) -> Tuple[str, tuple]:
     if s.activity is Activity.IDLE:
         return "ocioso", Tema.SECUNDARIO
     return "sem notícias", Tema.TERCIARIO
-
-
-# ---------- escolha da visão ----------
-class SeletorDeVista:
-    """Qual visão desenhar agora. Determinístico: depende só do resumo e do relógio passado."""
-
-    def __init__(self, vista: str = "overview", foco: Optional[str] = None, rotacao: bool = False, intervalo: float = 15.0):
-        self.vista, self.foco, self.rotacao, self.intervalo = vista, foco, rotacao, max(5.0, intervalo)
-
-    def escolher(self, resumo: ResumoGlobal, agora_mono: float) -> Tuple[str, Optional[str]]:
-        if self.vista == "attention" or (self.rotacao and resumo.mais_urgente is not None):
-            return ("attention", None) if resumo.mais_urgente is not None else ("overview", None)
-        if self.rotacao:
-            ciclo = ["overview"] + [p.provider_id for p in resumo.providers if p.ativo]
-            atual = ciclo[int(agora_mono // self.intervalo) % len(ciclo)]
-            return ("overview", None) if atual == "overview" else ("focus", atual)
-        if self.vista == "focus":
-            if self.foco and resumo.provider(self.foco) is not None:
-                return "focus", self.foco
-            return "overview", None
-        return "overview", None
 
 
 # ---------- o plano da parte parada ----------
@@ -272,7 +253,8 @@ def _plano_overview(resumo: ResumoGlobal, h_texto: str, agora: datetime) -> list
     else:
         direita, cor, forma = "NENHUM ATIVO", Tema.TERCIARIO, "anel"
     itens = _cabecalho("OMBRO", "~ agentes", direita, cor, forma)
-    visiveis = [p for p in resumo.providers if p.estado != "nao_instalado"][:4]
+    # num conjunto que você escolheu, cada um tem a sua linha; sem escolha, quem não está instalado não aparece
+    visiveis = [p for p in resumo.providers if resumo.escolhido or p.estado != "nao_instalado"][:4]
     if not visiveis:
         itens.append(Texto(170, 96, "Nenhum agente encontrado", 12, Tema.TERCIARIO, ancora="mm"))
     for i, p in enumerate(visiveis):
@@ -313,7 +295,10 @@ def _plano_focus(resumo: ResumoGlobal, pid: str, h_texto: str, agora: datetime) 
         itens.append(Bloco("quotas", (tuple(janelas), aviso_uso(u, agora))))
     if tem_uso:
         m = snap.usage
-        itens.append(Bloco("estatisticas", ((m.input_tokens or 0) + (m.output_tokens or 0), m.output_tokens or 0, p.sessoes)))
+        total = (None if m.input_tokens is None and m.output_tokens is None
+                 else (m.input_tokens or 0) + (m.output_tokens or 0))
+        incerto = not utilizavel(p) or any(s.activity is Activity.UNKNOWN and not s.disconnected for s in snap.sessions)
+        itens.append(Bloco("estatisticas", (total, m.output_tokens, p.sessoes, "sem confirmação" if incerto else "")))
     if not (tem_quota or tem_uso):
         itens.append(Texto(X0, 46, f"SESSÕES ({p.sessoes})" if p.sessoes else "SESSÕES", 11, Tema.SECUNDARIO, "Medium"))
         sessoes = sorted(snap.sessions if snap else (), key=lambda s: (not s.disconnected, s.status_since or datetime.min),
@@ -330,7 +315,7 @@ def _plano_focus(resumo: ResumoGlobal, pid: str, h_texto: str, agora: datetime) 
     itens.append(Bloco("sistema", (h_texto,)))
     if tem_uso and snap.usage.hourly_tokens is not None:
         itens.append(Bloco("grafico", (snap.usage.hourly_tokens,)))
-    else:
+    elif utilizavel(p):  # de um agente fora do ar não se afirma o que ele informa
         nao_tem = [n for n, c in (("tokens", p.snapshot and p.snapshot.usage), ("limites de uso", p.snapshot and p.snapshot.quotas)) if not c]
         itens.append(Texto(X0, 256, "MÉTRICAS", 11, Tema.SECUNDARIO, "Medium"))
         itens.append(Texto(COL_ESTADO - 8, 256, f"{' e '.join(nao_tem)}: o {p.nome} não informa" if nao_tem else "", 10, Tema.TERCIARIO))
@@ -357,12 +342,32 @@ def _plano_attention(resumo: ResumoGlobal, h_texto: str, agora: datetime) -> lis
             [Linha(X0, v2.ROD_DIV, X1, v2.ROD_DIV), Texto(LARGURA / 2, v2.ROD_Y, rodape, 11, Tema.SECUNDARIO, ancora="mm")])
 
 
-def plano(resumo: ResumoGlobal, vista: str, foco: Optional[str], h: Hardware, agora: datetime) -> tuple:
+def _plano_vazio(resumo: ResumoGlobal, sub: str, direita: str, linhas: tuple, h_texto: str, agora: datetime) -> list:
+    """Uma visão sem o que destacar: diz o porquê, com a atividade dos visíveis embaixo."""
+    itens = _cabecalho("OMBRO", sub, direita, Tema.TERCIARIO, "anel")
+    itens.append(Texto(X0, 70, linhas[0], 12, Tema.SECUNDARIO, "Medium"))
+    itens += [Texto(X0, 94 + 18 * i, x, 11, Tema.TERCIARIO) for i, x in enumerate(linhas[1:])]
+    return itens + _sistema_e_atividade(resumo, h_texto, agora) + _rodape(resumo, agora)
+
+
+def plano(resumo: ResumoGlobal, vista: str, foco: Optional[str], h: Hardware, agora: datetime,
+          aviso: Optional[str] = None) -> tuple:
     h_texto = v2.texto_sistema(h)
-    if vista == "attention" and resumo.mais_urgente is not None:
-        return tuple(_plano_attention(resumo, h_texto, agora))
-    if vista == "focus" and foco and resumo.provider(foco) is not None:
-        return tuple(_plano_focus(resumo, foco, h_texto, agora))
+    if vista == "attention":
+        if resumo.mais_urgente is not None:
+            return tuple(_plano_attention(resumo, h_texto, agora))
+        return tuple(_plano_vazio(resumo, "~ atenção", "SEM URGÊNCIA", ("Nenhum pedido de atenção confirmado",),
+                                  h_texto, agora))
+    if vista == "focus":
+        if foco and resumo.provider(foco) is not None:
+            return tuple(_plano_focus(resumo, foco, h_texto, agora))
+        if foco or aviso == "fora_da_selecao":
+            nome = NOMES.get(foco, foco or "O agente em foco")
+            return tuple(_plano_vazio(resumo, "~ foco", "FORA DA SELEÇÃO",
+                                      (f"{nome} não está entre os agentes visíveis", "mude o foco na página Aparência"),
+                                      h_texto, agora))
+        return tuple(_plano_vazio(resumo, "~ foco", "SEM AGENTE", ("Nenhum agente visível com sessão agora",),
+                                  h_texto, agora))
     return tuple(_plano_overview(resumo, h_texto, agora))
 
 
@@ -393,8 +398,8 @@ def _desenhar_plano(img: Image.Image, itens: tuple) -> None:
         elif it.tipo == "quotas":
             v2._quotas(d, SimpleNamespace(janelas=it.dados[0], aviso=it.dados[1]))
         elif it.tipo == "estatisticas":
-            total, saida, sessoes = it.dados
-            v2._estatisticas(img, d, SimpleNamespace(tokens_total=total, tokens_saida=saida, sessoes=sessoes))
+            total, saida, sessoes, nota = it.dados
+            v2._estatisticas(img, d, SimpleNamespace(tokens_total=total, tokens_saida=saida, sessoes=sessoes, nota=nota))
         elif it.tipo == "sistema":
             v2._sistema(img, d, SimpleNamespace(sistema=it.dados[0]))
         elif it.tipo == "grafico":
@@ -405,9 +410,10 @@ _ultimo: Optional[tuple] = None  # (plano, imagem)
 
 
 def desenhar_multiagente(h: Hardware, resumo: ResumoGlobal, mascote: Mascote, agora: datetime, agora_mono: float,
-                         vista: str = "overview", foco: Optional[str] = None, usar_cache: bool = True) -> Image.Image:
+                         vista: str = "overview", foco: Optional[str] = None, usar_cache: bool = True,
+                         aviso: Optional[str] = None) -> Image.Image:
     global _ultimo
-    itens = plano(resumo, vista, foco, h, agora)
+    itens = plano(resumo, vista, foco, h, agora, aviso)
     if usar_cache and _ultimo is not None and _ultimo[0] == itens:
         img = _ultimo[1].copy()
     else:

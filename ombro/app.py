@@ -35,9 +35,10 @@ from coletores.hardware import ColetorHardware, Hardware
 from config import NOMES_LAYOUT, OmbroConfig, pasta_ombro
 from core.models import Activity, Attention, SnapshotStatus
 from core.monitor import Monitor
-from core.resumo import resumir, resumir_provider
+from core.resumo import resumir_provider
+from core.selecao import Fins, SeletorDeVista, fonte_confirma, resumo_do_conjunto
 from layout_minimal_v2 import desenhar_minimal
-from layout_multiagente import SeletorDeVista, desenhar_multiagente
+from layout_multiagente import desenhar_multiagente
 from layout_ombro import desenhar_ombro
 from logging_config import SoQuandoMuda, curto, logger, sem_casa
 from mascote import Mascote
@@ -46,7 +47,6 @@ from providers.claude import ClaudeProvider, FonteDemo
 from providers.codex import CodexProvider
 from providers.cursor import CursorProvider
 from providers.demo import codex_demo, cursor_demo, opencode_demo
-from providers.opencode import PROVIDER_ID as OPENCODE
 from providers.opencode import OpenCodeProvider
 from render import desenhar
 
@@ -61,7 +61,11 @@ log_usb = logger("usb")
 INTERVALO_CLAUDE = 5.0  # segundos entre leituras dos arquivos do Claude Code (e dos eventos dos hooks)
 ESTATISTICAS_S = 60.0  # com --debug, um resumo do laço a cada minuto
 NOMES_AGENTE = {"claude": "Claude Code", "codex": "Codex", "cursor": "Cursor", "opencode": "OpenCode"}  # desligados
-DO_CLAUDE = ("alerta", "reset")  # estados que vêm dos limites do Claude: no multiagente, o mascote é o dele
+DO_CLAUDE = ("alerta", "reset")  # estados que vêm dos limites do Claude: na visão geral, o mascote é o dele
+# core/selecao -> o que a IPC publica em display.status.multi
+MOTIVOS_IPC = {"configurada": "configured", "urgencia": "urgent", "rotacao": "rotation"}
+ORIGENS = {"manual": "manual", "automatico": "automatic", "rotacao": "rotation"}
+AVISOS_IPC = {"fora_da_selecao": "outside_selection", "sem_elegivel": "no_eligible"}
 ANIMADOS = ("auto", "ombro", "minimal-v2", "multiagente")  # os layouts com o mascote (sempre 480x320)
 SEM_TELA_S = 1.0  # com a tela USB fora, um quadro por segundo: a prévia do app segue viva sem gastar à toa
 # o que muda a tela de quem olha (a orientação do quadro ou da tela física)
@@ -175,10 +179,13 @@ class Aplicacao:
         self.monitor = Monitor.montar(montar_providers(cfg, self.demo), banco=banco_de_estado(cfg),
                                       eventos=pasta_de_eventos(cfg))
         self.nomes = [(p.provider_id, p.display_name) for p in self.monitor.registry]
-        self.seletor = SeletorDeVista(cfg.vista, cfg.foco, cfg.rotacao, cfg.intervalo_rotacao)
-        self.resumo, self.uso_multi = None, None
-        self._sem_confirmacao = 0  # a soma dos ProviderSnapshot.unconfirmed na última coleta
-        self._trabalhando_oc: set = set()  # sessões do OpenCode trabalhando na última coleta
+        self.seletor = self._novo_seletor(cfg)
+        # o Multiagente: o resumo dos visíveis, o que vale agora (core/selecao.Efetivo) e o publicado pela IPC
+        self.resumo, self.uso_multi, self.efetivo = None, None, None
+        self.multi_publicado: Optional[dict] = None
+        self.fins = Fins()  # quem trabalhava e como deixou de trabalhar, em qualquer layout
+        self._escopo = None  # de quem o mascote do Multiagente está falando: um agente, ou a tupla dos visíveis
+        self._resets: dict = {}  # a última lembrança dos resets do Claude, para quando o escopo volta a incluí-lo
         self._avisos_hw = SoQuandoMuda(log_hw)
         self._ultimo_hw = Hardware(disponivel=False)  # até a primeira leitura boa
         self.semente = random.getrandbits(32)  # o "aleatório ao iniciar": sorteado agora, o mesmo até reiniciar
@@ -248,18 +255,11 @@ class Aplicacao:
         """Coleta todos os agentes (e os eventos dos hooks); devolve o que o layout em uso lê (e o cloud)."""
         self.monitor.atualizar_todos()
         snap_claude = self.monitor.store.snapshot(CLAUDE)
-        if self.multi:
-            self.resumo = resumir(self.monitor.store, self.nomes)
-            self.uso_multi = uso_mascote(self.resumo, snap_claude)
-            perdas = sum(p.snapshot.unconfirmed for p in self.resumo.providers if p.snapshot is not None)
-            # sumiu sem fim confirmado (desconhecida, apagada, coleta com erro): não é "concluído"
-            agora_oc = {s.session_id: s.activity for s in self.monitor.store.sessions(OPENCODE)}
-            sumiu = any(agora_oc.get(sid) not in (Activity.WORKING, Activity.IDLE) for sid in self._trabalhando_oc)
-            self.uso_multi.sem_confirmacao = sumiu or perdas != self._sem_confirmacao
-            self._sem_confirmacao = perdas
-            self._trabalhando_oc = {sid for sid, a in agora_oc.items() if a is Activity.WORKING}
+        fatos = self.fins.observar(self.monitor.store, [pid for pid, _ in self.nomes])
         self.resolver_agente()
         if self.multi:
+            self.fins.andar(fatos, self.cfg.visiveis)
+            self._compor_multi()
             return uso_claude(snap_claude)
         if self.visao_do_agente is None:  # o Claude no desenho de sempre
             u = marcar_sem_confirmacao(uso_claude(snap_claude), snap_claude, self._info_agente["condition"])
@@ -267,6 +267,64 @@ class Aplicacao:
             u = uso_do_agente(self.visao_do_agente)
         u.sem_confirmacao = self._sumiu_sem_fim()  # qualquer agente, o Claude inclusive
         return u
+
+    # ---------- o Multiagente ----------
+    @staticmethod
+    def _novo_seletor(cfg: OmbroConfig) -> SeletorDeVista:
+        return SeletorDeVista(cfg.vista, cfg.foco, cfg.rotacao, cfg.intervalo_rotacao, automatico=escolher_automatico)
+
+    def _compor_multi(self) -> None:
+        """O resumo dos visíveis e o que vale com ele, sem andar a alternância (isso é do desenho)."""
+        self.resumo = resumo_do_conjunto(self.monitor.store, self.cfg.visiveis, dict(self.nomes),
+                                         self.cfg.conjunto_escolhido, NOMES_AGENTE)
+        self.efetivo = self.seletor.escolher(self.resumo, None)
+        self.uso_multi = self._uso_do_escopo(self._escopo_de(self.efetivo))
+
+    def _escopo_de(self, e):
+        """Numa visão de um agente (foco ou atenção), só ele; na visão geral, o conjunto."""
+        return e.sujeito if e.vista != "overview" and e.sujeito else self.cfg.visiveis
+
+    def _uso_do_escopo(self, escopo):
+        """O que o mascote lê: um agente visível, ou todos os visíveis. De uma fonte que não confirma, nada: nem
+        trabalho, nem espera, nem limites. Os limites e o reset são os do Claude."""
+        todos = [p for p in self.resumo.providers if not isinstance(escopo, str) or p.provider_id == escopo]
+        confirmam = [p for p in todos if fonte_confirma(p.snapshot)]
+        com_limites = next((p.snapshot for p in confirmam if p.provider_id == CLAUDE), None)
+        urgente = self.resumo.mais_urgente
+        if urgente is not None and urgente.provider_id not in {p.provider_id for p in confirmam}:
+            urgente = None
+        return uso_mascote(replace(self.resumo, total_sessoes=sum(p.sessoes for p in confirmam),
+                                   trabalhando=sum(p.trabalhando for p in confirmam),
+                                   aguardando=sum(p.aguardando for p in confirmam),
+                                   erros=sum(p.erros for p in confirmam), mais_urgente=urgente), com_limites)
+
+    def _quadro_multi(self, agora: float):
+        """A resolução deste quadro: visão, foco, mascote, avatar e o que a IPC publica saem todos dela."""
+        e = self.efetivo = self.seletor.escolher(self.resumo, agora)
+        escopo = self._escopo_de(e)
+        self.uso_multi = u = self._uso_do_escopo(escopo)
+        u.fim_externo, u.terminou_em = True, self.fins.terminou_em(escopo, agora)
+        claude = self.resumo.provider(CLAUDE)
+        if claude is None or not fonte_confirma(claude.snapshot):
+            self._resets = {}  # fora do conjunto, ou sem confirmação: a volta não é um reset
+        if escopo != self._escopo:
+            tem_claude = escopo == CLAUDE or (not isinstance(escopo, str) and CLAUDE in escopo)
+            self.mascote.esquecer_fonte(self._resets if tem_claude else None)
+            self._escopo = escopo
+        self.mascote.ir_para(self.mascote.decidir(u, agora), agora)
+        self._resets = self.mascote.lembranca_dos_resets() or self._resets
+        if self.sujeito() != self.sujeito_atual:
+            self.atualizar_avatar(agora)  # no mesmo quadro da seleção, com a transição de sempre
+        return u
+
+    def _publicar_multi(self) -> dict:
+        e, c = self.efetivo, self.cfg
+        return {"selected": list(c.visiveis),
+                "providers": [{"id": p.provider_id, "state": p.estado, "eligible": p.provider_id in e.elegiveis}
+                              for p in e.resumo.providers],
+                "configured": {"view": c.vista, "focus": c.foco, "rotate": c.rotacao},
+                "view": e.vista, "focus": e.foco, "focus_source": ORIGENS.get(e.origem), "reason": MOTIVOS_IPC[e.motivo],
+                "notice": AVISOS_IPC.get(e.aviso), "subject": self.sujeito_atual[0]}
 
     # ---------- o agente do layout ----------
     def resolver_agente(self) -> bool:
@@ -306,6 +364,7 @@ class Aplicacao:
         if mudou:
             self.mascote.esquecer_fonte()
             self._trabalhando_agente, self._perdas_agente = set(), None
+            self._escopo, self._resets = None, {}
         self._fonte = fonte
         return mudou
 
@@ -333,8 +392,9 @@ class Aplicacao:
     # ---------- desenho ----------
     def desenhar_animado(self, h, uso, agora_mono):
         if self.multi:
-            vista, foco = self.seletor.escolher(self.resumo, agora_mono)
-            return desenhar_multiagente(h, self.resumo, self.mascote, datetime.now(), agora_mono, vista, foco)
+            e = self.efetivo
+            return desenhar_multiagente(h, e.resumo, self.mascote, datetime.now(), agora_mono, e.vista, e.foco,
+                                        aviso=e.aviso)
         if self.cfg.layout == "minimal-v2":
             return desenhar_minimal(h, uso, self.mascote, datetime.now(), agora_mono,
                                     agente=self.agente_efetivo or "agentes", **self._extra_do_agente())
@@ -350,14 +410,16 @@ class Aplicacao:
         self.agente_publicado = self._info_agente
         try:
             if self.cfg.animado:
-                base = self.uso_multi if self.multi else uso  # no multiagente, o cloud reage a todos os agentes
-                antes = self.mascote.estado
-                self.mascote.ir_para(self.mascote.decidir(base, agora_mono), agora_mono)
-                if self.multi and (antes in DO_CLAUDE) != (self.mascote.estado in DO_CLAUDE):
-                    self.atualizar_avatar(agora_mono)  # entrou ou saiu de alerta/reset: muda de quem é o mascote
+                if self.multi:
+                    self._quadro_multi(agora_mono)
+                    self.multi_publicado = self._publicar_multi()
+                else:
+                    self.multi_publicado = None
+                    self.mascote.ir_para(self.mascote.decidir(uso, agora_mono), agora_mono)
                 self.trocar_pacote_se_seguro(agora_mono)
                 self.sincronizar_movimento()
                 return self.desenhar_animado(h, uso, agora_mono)
+            self.multi_publicado = None
             self.trocar_pacote_se_seguro(agora_mono)  # sem o mascote na tela, os do app ainda trocam
             return desenhar(h, uso, paisagem_=self.cfg.paisagem_efetiva, **self._extra_do_agente())
         except Exception:
@@ -508,6 +570,12 @@ class Aplicacao:
         if novo.layout != antes.layout:
             self._uso = None  # a próxima volta do laço coleta de novo (o multiagente precisa do resumo)
             log.info("layout: %s", NOMES_LAYOUT[novo.layout])
+        if (novo.vista, novo.foco, novo.rotacao, novo.intervalo_rotacao) != (antes.vista, antes.foco, antes.rotacao,
+                                                                              antes.intervalo_rotacao):
+            self.seletor = self.seletor.com(novo.vista, novo.foco, novo.rotacao, novo.intervalo_rotacao)
+        if novo.layout != antes.layout:  # entrar ou sair do Multiagente: a alternância e os fins começam sem passado
+            self.seletor, self.efetivo, self.multi_publicado = self._novo_seletor(novo), None, None
+            self.fins.esquecer_ciclos()
         trocou_agente = False
         if (novo.layout, novo.agente_auto, novo.agente_classico, novo.agente_minimal) != (
                 antes.layout, antes.agente_auto, antes.agente_classico, antes.agente_minimal):
@@ -518,9 +586,14 @@ class Aplicacao:
             self.mascote.cor = self.mascote._cor_do_estado()  # sem cor fixa, volta à do agente (ou a uma sorteada)
         if novo.cor_modo != antes.cor_modo:
             self.mascote.definir_cor_modo(novo.cor_modo)
-        if (novo.vista, novo.foco, novo.rotacao, novo.intervalo_rotacao) != (antes.vista, antes.foco, antes.rotacao,
-                                                                              antes.intervalo_rotacao):
-            self.seletor = SeletorDeVista(novo.vista, novo.foco, novo.rotacao, novo.intervalo_rotacao)
+        multi_mudou = self.multi and (novo.layout, novo.visiveis, novo.conjunto_escolhido, novo.vista, novo.foco,
+                                      novo.rotacao, novo.intervalo_rotacao) != (
+            antes.layout, antes.visiveis, antes.conjunto_escolhido, antes.vista, antes.foco, antes.rotacao,
+            antes.intervalo_rotacao)
+        if multi_mudou:
+            if novo.visiveis != antes.visiveis:
+                self._uso = None  # os ciclos do conjunto novo começam na próxima coleta
+            self._compor_multi()  # a prévia e o avatar não esperam por ela
         if novo.pacote_animacao != antes.pacote_animacao:
             self.animacoes.pedir(novo.pacote_animacao)  # só a última escolha vale
             self.trocar_pacote_se_seguro(time.monotonic())  # nada em andamento: troca já (app e telinha)
@@ -528,8 +601,8 @@ class Aplicacao:
             # só as entradas de cor: nenhuma troca imediata de avatar (uma edição de outro id não corta a transição em
             # andamento); a do avatar desenhado e a do que entra no meio da troca são lidas na hora de desenhar
             self.mascote.definir_entradas(self.entradas_de_cor())
-        if trocou_agente or (novo.avatares, novo.avatar_sorteio, novo.cor_modo, novo.layout, novo.vista, novo.foco) != (
-                antes.avatares, antes.avatar_sorteio, antes.cor_modo, antes.layout, antes.vista, antes.foco):
+        if trocou_agente or multi_mudou or (novo.avatares, novo.avatar_sorteio, novo.cor_modo, novo.layout) != (
+                antes.avatares, antes.avatar_sorteio, antes.cor_modo, antes.layout):
             self.atualizar_avatar(time.monotonic(), ja=True)  # o mascote troca sem esperar o estado mudar
         self._redesenhar = True
         return adiadas
@@ -588,25 +661,22 @@ class Aplicacao:
 
     def sujeito(self) -> tuple:
         """(agente, sessão) de quem o mascote fala. Nos layouts de um agente, o agente do layout (None no automático sem
-        candidato: o avatar do Ombro). No multiagente: o Claude em alerta e reset (são os limites dele); senão o mais
-        urgente; senão o da visão em foco; senão o único que trabalha (ou o único com sessões); senão ninguém."""
+        candidato: o avatar do Ombro). No multiagente, o da resolução em uso (core/selecao); na visão geral em alerta ou
+        reset, o Claude, que é de quem são os limites."""
         if not self.multi:
             pid = self.agente_efetivo
             return (pid, self._sessao_relevante(pid)) if pid else (None, None)
-        if self.mascote.estado in DO_CLAUDE:
-            return CLAUDE, self._sessao_relevante(CLAUDE)
-        r = self.resumo
-        if r is None:
+        e = self.efetivo
+        if e is None:
             return None, None
-        if r.mais_urgente is not None:
-            urg = r.mais_urgente
-            return urg.provider_id, urg.sessao.session_id if urg.sessao else self._sessao_relevante(urg.provider_id)
-        if self.cfg.vista == "focus" and self.cfg.foco:
-            return self.cfg.foco, self._sessao_relevante(self.cfg.foco)
-        for grupo in ([p for p in r.providers if p.trabalhando], [p for p in r.providers if p.ativo]):
-            if len(grupo) == 1:
-                return grupo[0].provider_id, self._sessao_relevante(grupo[0].provider_id)
-        return None, None
+        pid = e.sujeito
+        claude = e.resumo.provider(CLAUDE)
+        if (e.vista == "overview" and self.mascote.estado in DO_CLAUDE and claude is not None
+                and fonte_confirma(claude.snapshot)):
+            pid = CLAUDE
+        if pid is None:
+            return None, None
+        return pid, e.sessao or self._sessao_relevante(pid)
 
     def avatar_de(self, provider: Optional[str], sessao: Optional[str] = None) -> "avatares.Avatar":
         pref = self.cfg.avatar(provider or "padrao")

@@ -18,7 +18,7 @@ LIMITE_QUOTA = 90.0  # % de uma janela de uso a partir do qual é alerta (o mesm
 # estado agregado de um provider, do mais urgente para o menos
 ESTADOS = ("erro", "aprovacao", "aguardando", "alerta", "trabalhando", "ocioso", "desconhecido", "sem_sessoes",
            "nao_configurado", "indisponivel", "nao_instalado", "incompativel", "conflito", "nao_verificado", "coletando",
-           "sem_plugin", "desconectado")
+           "sem_plugin", "desconectado", "desligado")  # desligado: visível no Multiagente sem ser monitorado
 # a condição da integração (ProviderSnapshot.condition) -> estado, quando não há atividade confirmada a mostrar
 DA_CONDICAO = {"incompatible": "incompativel", "conflict": "conflito", "unverified": "nao_verificado",
                "collecting": "coletando", "offline": "desconectado", "never": "sem_plugin",
@@ -60,6 +60,7 @@ class ResumoGlobal:
     aguardando: int
     erros: int
     mais_urgente: Optional[Urgente]
+    escolhido: bool = False  # um conjunto escolhido por você (core/selecao.py): quem não está instalado também aparece
 
     @property
     def providers_ativos(self) -> int:
@@ -118,7 +119,7 @@ def resumir_provider(provider_id: str, nome: str, snap: Optional[ProviderSnapsho
                           len(sessoes) - len(atuais))
 
 
-def _mais_urgente(provs: Iterable[ResumoProvider], sessoes_por: dict) -> Optional[Urgente]:
+def mais_urgente(provs: Iterable[ResumoProvider], sessoes_por: dict) -> Optional[Urgente]:
     candidatas = []
     for p in provs:
         for s in sessoes_por.get(p.provider_id, ()):
@@ -149,5 +150,5 @@ def resumir(store, providers: Iterable[Tuple[str, str]]) -> ResumoGlobal:
         trabalhando=sum(p.trabalhando for p in provs),
         aguardando=sum(p.aguardando for p in provs),
         erros=sum(p.erros for p in provs),
-        mais_urgente=_mais_urgente(provs, sessoes_por),
+        mais_urgente=mais_urgente(provs, sessoes_por),
     )

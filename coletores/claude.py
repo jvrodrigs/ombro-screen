@@ -108,6 +108,9 @@ class UsoClaude:
     condicao: str = ""
     sem_noticias: int = 0  # quantas das sessões estão sem notícias
     sem_tokens: bool = False  # com algo sem confirmar e sem dado de tokens: "—", não 0
+    # no Multiagente, quem sabe se o trabalho terminou é core/selecao.Fins, não a comparação entre duas leituras
+    fim_externo: bool = False
+    terminou_em: float | None = None
 
 
 def _num(v) -> float | None:

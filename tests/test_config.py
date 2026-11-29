@@ -167,7 +167,7 @@ class Validacao(unittest.TestCase):
         self.assertEqual(validar("revisao", "weact_a"), "WEACT_A")
         self.invalido("revisao", "Z", "A, B, C, D, WEACT_A")
         self.invalido("transporte", "bluetooth", "auto, usb, serial")
-        self.invalido("layout", "Ombro", "auto, ombro, classico")
+        self.invalido("layout", "Ombro", "auto, classico, minimal-v2, multiagente")
         self.invalido("revisao", 1, "texto")
 
     def test_numeros(self):

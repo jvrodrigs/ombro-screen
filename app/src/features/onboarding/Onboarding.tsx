@@ -1,11 +1,13 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Check, ChevronLeft, Lock, MonitorSmartphone } from "lucide-react";
 import { CloudMark } from "../../components/CloudMark";
 import { Badge, Button, Card, Dialog, Notice, Spinner, Toggle } from "../../components/ui";
 import { useAction, useAsync } from "../../hooks/useAsync";
+import { useConfig } from "../../hooks/useConfig";
 import { useOmbro } from "../../hooks/useOmbro";
 import { errorMessage } from "../../services/api";
-import { LAYOUT_NAMES, PROVIDER_NAMES } from "../../lib/format";
+import { PROVIDER_NAMES } from "../../lib/format";
+import { layoutCanonico, layoutNome, layoutsOferecidos } from "../../lib/layouts";
 import type { CheckStatus, IntegrationCheck, ProviderId } from "../../types/ombro";
 import { Preview } from "../display/Preview";
 
@@ -277,7 +279,7 @@ function DisplayStep() {
         <Card>
           <Toggle
             label="Tenho a telinha USB"
-            description="Conecte o cabo antes. O Ombro reinicia o monitoramento para abrir a tela; brilho, layout e revisão ficam na página Tela."
+            description="Conecte o cabo antes. O Ombro reinicia o monitoramento para abrir a tela; brilho e revisão ficam na página Tela; o layout, em Aparência."
             checked={atual}
             pending={salvar.pending}
             disabled={!config.data}
@@ -296,13 +298,9 @@ function DisplayStep() {
 
 function PrefsStep() {
   const { api, prefs, setPrefs } = useOmbro();
-  const config = useAsync(() => api.configGet(), []);
-  const schema = useAsync(() => api.configSchema(), []);
+  const config = useConfig(); // o mesmo caminho da Aparência: o escolhido é o que o ombrod confirmou
   const [erro, setErro] = useState<string | null>(null);
-  const layouts = useMemo(
-    () => (schema.data?.options.find((o) => o.key === "layout")?.choices ?? []).map(String).filter((l) => l !== "classico"),
-    [schema.data],
-  );
+  const gravado = layoutCanonico(config.pending.layout);
   const run = async (f: () => Promise<void>) => {
     setErro(null);
     try {
@@ -314,7 +312,7 @@ function PrefsStep() {
   return (
     <section>
       <h1>Preferências</h1>
-      <p className="secondary lead-sm">Tudo isso muda depois, em Ajustes.</p>
+      <p className="secondary lead-sm">Tudo isso muda depois: o layout em Aparência, o resto em Ajustes.</p>
       {erro && <Notice tone="warning">{erro}</Notice>}
       <Card>
         <Toggle
@@ -340,21 +338,26 @@ function PrefsStep() {
           <label htmlFor="layout-padrao">Layout da tela</label>
           <select
             id="layout-padrao"
-            value={String(config.data?.values.layout ?? "auto")}
-            disabled={!config.data}
-            onChange={(e) =>
+            value={layoutCanonico(config.values.layout) ?? "auto"}
+            disabled={!config.config || config.busy("layout")}
+            onChange={(e) => {
+              const layout = e.target.value;
               run(async () => {
-                await api.setLayout(e.target.value, true);
-                await config.reload();
-              })
-            }
+                await config.update({ layout });
+              });
+            }}
           >
-            {layouts.map((l) => (
+            {layoutsOferecidos(config.options.get("layout")?.choices).map((l) => (
               <option key={l} value={l}>
-                {LAYOUT_NAMES[l] ?? l}
+                {layoutNome(l)}
               </option>
             ))}
           </select>
+          {gravado !== null && (
+            <p className="secondary small" role="status">
+              Gravado e ainda não em uso: {layoutNome(gravado)}. Entra em uso quando o monitoramento reiniciar.
+            </p>
+          )}
         </div>
         <p className="muted small" style={{ marginTop: 8 }}>
           Fechar a janela mantém o Ombro na Menu Bar. Para monitorar até com o app fechado, ligue o serviço em segundo plano em

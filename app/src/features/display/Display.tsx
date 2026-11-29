@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { RestartNotice } from "../../components/RestartNotice";
 import { Badge, Button, Card, KeyValues, Notice, PageHeader, Toggle } from "../../components/ui";
-import { useAction, useAsync, useInterval } from "../../hooks/useAsync";
+import { useAsync, useInterval } from "../../hooks/useAsync";
 import { useOmbro } from "../../hooks/useOmbro";
 import { errorMessage } from "../../services/api";
-import { DASH, LAYOUT_NAMES, PROVIDER_NAMES, PROVIDER_STATE, ago } from "../../lib/format";
+import { DASH, ago } from "../../lib/format";
+import { layoutNome } from "../../lib/layouts";
 import { useConfig, type ConfigStore } from "../../hooks/useConfig";
 import type { ConfigValue, DisplayStatus } from "../../types/ombro";
 import { Preview } from "./Preview";
@@ -36,47 +38,8 @@ function connection(d: DisplayStatus | null): { label: string; tone: "green" | "
   return nomes[d.connection] ?? { label: d.connection, tone: "muted" };
 }
 
-const PREF_NAMES: Record<string, string> = {
-  usb: "usar a tela USB",
-  revisao: "revisão do hardware",
-  transporte: "transporte",
-  porta: "porta serial",
-  "providers.claude": "Claude Code",
-  "providers.codex": "Codex",
-  "providers.cursor": "Cursor",
-  "providers.opencode": "OpenCode",
-};
-
-/**
- * O aviso de "gravado, vale ao reiniciar", com o botão que reinicia o monitoramento (o ombrod, não os agentes).
- * `keys` vem do `pending` do ombrod: o aviso fica enquanto houver algo gravado que ainda não está em uso.
- */
-export function RestartNotice({ keys, onDone }: { keys: string[]; onDone?: () => void }) {
-  const { api, snapshot } = useOmbro();
-  const restart = useAction(() => api.daemonRestart());
-  const externo = snapshot?.daemon?.state === "connected" && snapshot.daemon.owner === "external";
-  if (!keys.length) return null;
-  return (
-    <Notice
-      tone="info"
-      title="Gravado; vale depois de reiniciar o monitoramento"
-      actions={
-        !externo && (
-          <Button size="sm" pending={restart.pending} onClick={() => restart.run().then(onDone)}>
-            Reiniciar agora
-          </Button>
-        )
-      }
-    >
-      {keys.map((k) => PREF_NAMES[k] ?? k).join(", ")}. A tela pisca por um instante; os agentes não são afetados.
-      {externo && " Este ombrod foi iniciado num terminal: reinicie-o por lá."}
-      {restart.state.status === "error" && <div className="tone-critical">{restart.state.message}</div>}
-    </Notice>
-  );
-}
-
 export function DisplayPage() {
-  const { api, snapshot } = useOmbro();
+  const { api, snapshot, navigate } = useOmbro();
   const status = useAsync(() => api.displayStatus(), []);
   const cfg = useConfig();
   const conectado = snapshot?.daemon?.state === "connected";
@@ -105,23 +68,6 @@ export function DisplayPage() {
     }
   };
 
-  // layout: o marcado é o que o ombrod está usando; o clicado fica "trocando" até a resposta
-  const [alvo, setAlvo] = useState<string | null>(null);
-  const trocando = cfg.busy("layout");
-  const escolherLayout = (v: string) => {
-    if (v === valores.layout && !trocando) return;
-    setAlvo(v);
-    mudar("layout", { layout: v });
-  };
-  const layoutAtual = typeof valores.layout === "string" ? valores.layout : null;
-  const classico = layoutAtual === "classico";
-
-  // o agente do layout em uso: cada layout de um agente guarda o seu (o multiagente mostra todos)
-  const chaveDoAgente = layoutAtual ? CHAVE_DO_AGENTE[layoutAtual] : undefined;
-  const opcaoDoAgente = chaveDoAgente ? cfg.options.get(chaveDoAgente) : undefined;
-  // o que a telinha mostra agora, só se a resposta for deste mesmo layout e desta mesma escolha
-  const naTela = d && d.layout === layoutAtual && d.agent && d.agent.selected === valores[chaveDoAgente ?? ""] ? d.agent : null;
-
   // brilho: o valor mostrado acompanha o arraste; ao soltar vai ao ombrod, e depois volta a mostrar o que ele confirmou
   const [arraste, setArraste] = useState<number | null>(null);
   const brilho = arraste ?? (typeof valores.brilho === "number" ? valores.brilho : null);
@@ -137,7 +83,7 @@ export function DisplayPage() {
 
   return (
     <>
-      <PageHeader title="Tela" subtitle="A telinha USB de 480×320 e a prévia do que ela mostra." />
+      <PageHeader title="Tela" subtitle="A telinha USB: a prévia, a conexão, o brilho, o giro e o hardware." />
       {cfg.error && <Notice tone="critical">{cfg.error}</Notice>}
       <div className="display-layout">
         <Card className="display-preview-card">
@@ -180,7 +126,7 @@ export function DisplayPage() {
                     ] as [string, React.ReactNode][])
                   : []),
                 ["Resolução", `${w}×${h}`],
-                ["Layout", d ? (LAYOUT_NAMES[d.layout] ?? d.layout) : DASH],
+                ["Layout", d ? layoutNome(d.layout) : DASH],
                 ["Último quadro", d?.last_frame_at ? ago(d.last_frame_at) : DASH],
               ]}
             />
@@ -189,74 +135,17 @@ export function DisplayPage() {
                 {d.last_error}
               </Notice>
             )}
+            <div className="row card-actions">
+              <Button size="sm" variant="ghost" onClick={() => navigate("appearance")}>
+                Escolher o layout em Aparência
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => navigate("diagnostics")}>
+                Abrir o Diagnóstico
+              </Button>
+            </div>
           </Card>
         </div>
       </div>
-
-      <h2 className="section-title">Layout</h2>
-      <Card>
-        <div className="layout-choices" role="radiogroup" aria-label="Layout da tela">
-          {(cfg.options.get("layout")?.choices ?? []).map((c) => {
-            const v = String(c);
-            const ativo = layoutAtual === v;
-            const indo = trocando && alvo === v && !ativo;
-            return (
-              <button
-                key={v}
-                type="button"
-                role="radio"
-                aria-checked={ativo}
-                aria-busy={indo}
-                className={`choice ${ativo ? "active" : ""} ${indo ? "pending" : ""}`}
-                disabled={!cfg.config}
-                onClick={() => escolherLayout(v)}
-              >
-                <strong>{LAYOUT_NAMES[v] ?? v}</strong>
-                <span className="muted small">{indo ? "Trocando…" : (LAYOUT_DESC[v] ?? "")}</span>
-              </button>
-            );
-          })}
-        </div>
-        {chaveDoAgente && opcaoDoAgente && (
-          <div className="field">
-            <label htmlFor="agente-do-layout">Agente deste layout</label>
-            <select
-              id="agente-do-layout"
-              value={String(valores[chaveDoAgente] ?? "claude")}
-              disabled={!cfg.config || cfg.busy(chaveDoAgente)}
-              aria-busy={cfg.busy(chaveDoAgente)}
-              onChange={(e) => mudar("layout", { [chaveDoAgente]: e.target.value })}
-            >
-              {(opcaoDoAgente.choices ?? []).map((c) => (
-                <option key={String(c)} value={String(c)}>
-                  {c === "automatic" ? "Automático (o que mais precisa de você)" : (PROVIDER_NAMES[String(c)] ?? String(c))}
-                </option>
-              ))}
-            </select>
-            <p className="muted small" role="status">
-              {naTela ? `Na telinha agora: ${agenteNaTela(naTela)}. ` : ""}
-              {layoutAtual === "auto" || layoutAtual === "ombro"
-                ? "Os layouts Automático e Ombro usam a mesma escolha; o Clássico e o Minimal v2 têm a deles."
-                : "Vale só para este layout; os outros guardam a deles."}
-            </p>
-          </div>
-        )}
-        {layoutAtual === "multiagente" && <p className="muted small">O Multiagente mostra todos os agentes ligados.</p>}
-        <Toggle
-          label="Layout clássico deitado"
-          description={
-            classico
-              ? "Deitado (480×320) em vez de em pé (320×480). Muda na hora."
-              : `Só o layout clássico tem os dois modos. O ${LAYOUT_NAMES[layoutAtual ?? ""] ?? "atual"} é sempre deitado (480×320).`
-          }
-          checked={valores.paisagem === true}
-          pending={cfg.busy("paisagem")}
-          disabled={!cfg.config || !classico}
-          onChange={(v) => mudar("layout", { paisagem: v })}
-        />
-        {erro?.onde === "layout" && <Notice tone="critical">{erro.texto}</Notice>}
-        <p className="muted small">O layout muda na hora, sem reiniciar o monitoramento, e fica gravado.</p>
-      </Card>
 
       <h2 className="section-title">Orientação</h2>
       <Card>
@@ -310,31 +199,6 @@ export function DisplayPage() {
       {pendentes.length > 0 && <RestartNotice key={pendentes.join(",")} keys={pendentes} onDone={() => cfg.reload()} />}
     </>
   );
-}
-
-const LAYOUT_DESC: Record<string, string> = {
-  auto: "O padrão (hoje, o layout do Ombro)",
-  ombro: "O padrão: uso, tokens, sistema e o cloud",
-  "minimal-v2": "O mesmo conteúdo, mais limpo, com CPU e RAM em barras",
-  multiagente: "Claude Code, Codex, Cursor e OpenCode juntos",
-  classico: "O painel antigo, com GPU, rede e disco; em pé ou deitado",
-};
-
-/** A preferência de agente de cada layout de um agente só (config.py: CHAVE_DO_AGENTE). */
-const CHAVE_DO_AGENTE: Record<string, string> = {
-  auto: "agente_auto",
-  ombro: "agente_auto",
-  classico: "agente_classico",
-  "minimal-v2": "agente_minimal",
-};
-
-/** As condições que a tela do agente diz com outras palavras (ou que não são um estado do providers.list). */
-const NA_TELA: Record<string, string> = { desligado: "Desligado", sem_agente: "Sem sessões", desconhecido: "Sem notícias" };
-
-function agenteNaTela(a: NonNullable<DisplayStatus["agent"]>): string {
-  if (!a.effective) return "nenhum agente com sessão";
-  const estado = NA_TELA[a.condition] ?? PROVIDER_STATE[a.condition as keyof typeof PROVIDER_STATE]?.label;
-  return `${PROVIDER_NAMES[a.effective] ?? a.effective}${estado ? ` · ${estado}` : ""}`;
 }
 
 const HW_KEYS = ["usb", "revisao", "transporte"] as const;

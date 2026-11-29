@@ -231,6 +231,15 @@
 .layout-choices + .toggle-row {
   margin-top: var(--sp-4);
 }
+.layout-choices ~ .field,
+.layout-pending,
+.layout-note {
+  margin-top: var(--sp-4);
+}
+.card-actions {
+  margin-top: var(--sp-3);
+  flex-wrap: wrap;
+}
 
 .slider-row {
   display: flex;

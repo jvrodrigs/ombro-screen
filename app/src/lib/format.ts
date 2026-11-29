@@ -136,14 +136,6 @@ export function providerBadge(p: ProviderInfo): { label: string; tone: Tone } {
   return base ?? PROVIDER_STATE.desconhecido;
 }
 
-export const LAYOUT_NAMES: Record<string, string> = {
-  auto: "Automático",
-  ombro: "Ombro",
-  "minimal-v2": "Minimal v2",
-  multiagente: "Multiagente",
-  classico: "Clássico",
-};
-
 export const QUOTA_SOURCES: Record<string, string> = {
   statusline: "statusline",
   habblaud: "Habblaud",

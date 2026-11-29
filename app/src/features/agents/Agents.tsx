@@ -8,7 +8,7 @@ import { errorMessage } from "../../services/api";
 import { ago, providerBadge, providerName, PROVIDER_NAMES } from "../../lib/format";
 import { PROVIDER_IDS, type IntegrationCheck, type IntegrationRunResult, type IntegrationState, type ProviderId } from "../../types/ombro";
 import { ProviderAvatar } from "../avatars/ProviderAvatar";
-import { RestartNotice } from "../display/Display";
+import { RestartNotice } from "../../components/RestartNotice";
 
 const CAPS: Record<string, string> = {
   sessions: "Sessões",

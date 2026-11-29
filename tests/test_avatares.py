@@ -396,9 +396,16 @@ class QuemOMascoteRepresenta(unittest.TestCase):
         self.assertEqual(app.mascote.forma.avatar, esperado)
         self.assertEqual(app.mascote.cor, avatares.cor_hex(avatares.catalogo().cor_agente[urg.provider_id]))
 
-    def test_alerta_e_reset_sao_do_claude(self):
+    def test_alerta_e_reset_sao_do_claude_na_visao_geral(self):
+        from dataclasses import replace
+
         app = self._app(layout="multiagente")
-        self.assertNotEqual(app.sujeito()[0], "claude")  # o demo começa com outro agente mais urgente
+        urgente = app.sujeito()[0]
+        self.assertNotEqual(urgente, "claude")  # o demo começa com outro agente mais urgente
+        for estado in ("alerta", "reset"):
+            app.mascote.estado = estado
+            self.assertEqual(app.sujeito()[0], urgente)  # na atenção, o mascote é o de quem precisa de você
+        app.efetivo = replace(app.efetivo, vista="overview", sujeito=None, motivo="configurada")
         for estado in ("alerta", "reset"):
             app.mascote.estado = estado
             self.assertEqual(app.sujeito()[0], "claude")

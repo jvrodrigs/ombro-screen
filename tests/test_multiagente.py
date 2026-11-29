@@ -15,6 +15,7 @@ from core.models import AgentSession, ProviderSnapshot, QuotaReport, QuotaWindow
 from core.models import Attention as T
 from core.monitor import Monitor
 from core.resumo import resumir, resumir_provider
+from core.selecao import SeletorDeVista
 from core.state import StateStore
 from layout_minimal_v2 import CPU_Y, HW_BARRA_X, Tema
 from mascote import Mascote
@@ -251,9 +252,9 @@ class Layout(unittest.TestCase):
         textos = " ".join(i.s for i in codex if isinstance(i, lm.Texto))
         self.assertIn("o Codex não informa", textos)
 
-    def test_attention_sem_urgencia_volta_a_visao_geral(self):
+    def test_attention_sem_urgencia_tem_tela_propria(self):
         r = resumo_demo(urgente=False)
-        self.assertEqual(lm.plano(r, "attention", None, hw(), AGORA), lm.plano(r, "overview", None, hw(), AGORA))
+        self.assertNotEqual(lm.plano(r, "attention", None, hw(), AGORA), lm.plano(r, "overview", None, hw(), AGORA))
 
     def test_estados_vazios_sao_diferentes(self):
         st = store_com(snap("claude"), snap("codex", integration="not_configured"),
@@ -294,20 +295,24 @@ class Layout(unittest.TestCase):
 class Seletor(unittest.TestCase):
     def test_fixo_foco_e_provider_que_nao_existe(self):
         r = resumo_demo(urgente=False)
-        self.assertEqual(lm.SeletorDeVista().escolher(r, 0), ("overview", None))
-        self.assertEqual(lm.SeletorDeVista("focus", "codex").escolher(r, 0), ("focus", "codex"))
-        self.assertEqual(lm.SeletorDeVista("focus", None).escolher(r, 0), ("overview", None))
-        r1 = resumir(store_com(snap("claude", s("claude", "a"))), NOMES[:1])
-        self.assertEqual(lm.SeletorDeVista("focus", "cursor").escolher(r1, 0), ("overview", None))
+
+        def escolhido(*args):
+            e = SeletorDeVista(*args).escolher(r, 0)
+            return e.vista, e.foco, e.aviso
+
+        self.assertEqual(escolhido(), ("overview", None, None))
+        self.assertEqual(escolhido("focus", "codex"), ("focus", "codex", None))
+        self.assertEqual(escolhido("focus", None), ("focus", "claude", None))  # automático: o primeiro elegível
+        self.assertEqual(escolhido("focus", "opencode"), ("focus", "opencode", "fora_da_selecao"))
 
     def test_rotacao_e_alerta_que_segura_a_tela(self):
         r = resumo_demo(urgente=False)
-        sel = lm.SeletorDeVista(rotacao=True, intervalo=15)
-        visoes = [sel.escolher(r, t) for t in (0, 15, 30, 45, 60)]
+        sel = SeletorDeVista(rotacao=True, intervalo=15)
+        visoes = [(e.vista, e.foco) for e in (sel.escolher(r, t) for t in (0, 15, 30, 45, 60))]
         self.assertEqual(visoes, [("overview", None), ("focus", "claude"), ("focus", "codex"), ("focus", "cursor"), ("overview", None)])
         urg = resumo_demo(urgente=True)
-        self.assertEqual({sel.escolher(urg, t) for t in range(0, 120, 5)}, {("attention", None)})  # parado, sem piscar
-        self.assertEqual(lm.SeletorDeVista(rotacao=True, intervalo=1).intervalo, 5.0)
+        self.assertEqual({sel.escolher(urg, t).vista for t in range(61, 180, 5)}, {"attention"})  # parado, sem piscar
+        self.assertEqual(SeletorDeVista(rotacao=True, intervalo=1).intervalo, 5.0)
 
 
 if __name__ == "__main__":

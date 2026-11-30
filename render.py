@@ -9,9 +9,11 @@ from datetime import datetime
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
+from PIL import __version__ as PILLOW
 
 from coletores.claude import Janela, UsoClaude
 from coletores.hardware import Hardware
+from geometria import Geometria
 
 LARGURA, ALTURA = 320, 480
 S = 2  # fator de supersampling
@@ -30,17 +32,23 @@ AMBAR = (232, 176, 75)
 VERMELHO = (229, 96, 79)
 
 PASTA_FONTES = Path(__file__).parent / "fontes"
-_cache_fontes: dict[tuple[str, int], ImageFont.FreeTypeFont] = {}
+_cache_fontes: dict[tuple[str, float], ImageFont.FreeTypeFont] = {}
+_FRACIONARIA = tuple(int(x) for x in PILLOW.split(".")[:2]) >= (10, 1)  # antes disso, só tamanhos inteiros
 
 
-def fonte(peso: str, tam: int) -> ImageFont.FreeTypeFont:
-    chave = (peso, tam)
+def fonte(peso: str, tam: int, s: float = S) -> ImageFont.FreeTypeFont:
+    """A fonte de `tam` unidades numa tela desenhada com `s` pixels por unidade. Um tamanho fracionário é mantido (o
+    FreeType aceita): arredondado, o passo das letras não bateria com a grade e as barras em blocos ficariam com frestas."""
+    px = tam * s
+    if px == int(px) or not _FRACIONARIA:
+        px = int(round(px))
+    chave = (peso, px)
     if chave not in _cache_fontes:
         arq = PASTA_FONTES / f"JetBrainsMono-{peso}.ttf"
         try:
-            _cache_fontes[chave] = ImageFont.truetype(str(arq), tam * S)
+            _cache_fontes[chave] = ImageFont.truetype(str(arq), px)
         except OSError:  # fonte ausente: usa a padrão do Pillow
-            _cache_fontes[chave] = ImageFont.load_default(tam * S)
+            _cache_fontes[chave] = ImageFont.load_default(px)
     return _cache_fontes[chave]
 
 
@@ -115,23 +123,37 @@ def quando_reseta(j: Janela | None, agora: datetime) -> str:
 
 # ---------- primitivas (coordenadas em pixels da tela; multiplicadas por S aqui) ----------
 class Tela:
-    def __init__(self, largura: int = LARGURA, altura: int = ALTURA, img: Image.Image | None = None):
-        """`img`: desenhar por cima de uma imagem já pronta (em 2x), em vez de começar do fundo liso."""
-        self.w, self.h = largura, altura
-        self.img = img if img is not None else Image.new("RGB", (largura * S, altura * S), FUNDO)
+    def __init__(self, largura: int = LARGURA, altura: int = ALTURA, img: Image.Image | None = None,
+                 geometria: Geometria | None = None, escala: float = 1):
+        """`img`: desenhar por cima de uma imagem já pronta, em vez de começar do fundo liso.
+
+        Sem `geometria`, a tela tem `largura` x `altura` unidades de `escala` pixels cada; com ela, o tamanho e a
+        escala saem dela (as unidades incluem a largura ou a altura a mais). `s` são os pixels por unidade na imagem
+        em que se desenha, que tem o dobro do tamanho final."""
+        if geometria is not None:
+            escala = geometria.k
+            largura, altura = geometria.base[0] + geometria.extra_x, geometria.base[1] + geometria.extra_y
+            self.pixels = (geometria.largura, geometria.altura)
+        else:
+            self.pixels = (round(largura * escala), round(altura * escala))
+        self.w, self.h, self.escala = largura, altura, escala
+        self.s = S if escala == 1 else S * escala
+        self.img = img if img is not None else Image.new("RGB", (self.pixels[0] * S, self.pixels[1] * S), FUNDO)
         self.d = ImageDraw.Draw(self.img)
 
     def texto(self, x, y, s, peso="Regular", tam=12, cor=TEXTO, ancora="la"):
-        self.d.text((x * S, y * S), s, font=fonte(peso, tam), fill=cor, anchor=ancora)
+        self.d.text((x * self.s, y * self.s), s, font=fonte(peso, tam, self.s), fill=cor, anchor=ancora)
 
     def largura(self, s, peso="Regular", tam=12) -> float:
-        return self.d.textlength(s, font=fonte(peso, tam)) / S
+        return self.d.textlength(s, font=fonte(peso, tam, self.s)) / self.s
 
     def ret(self, x0, y0, x1, y1, cor, raio=0):
-        self.d.rounded_rectangle((x0 * S, y0 * S, x1 * S, y1 * S), radius=raio * S, fill=cor)
+        s = self.s
+        self.d.rounded_rectangle((x0 * s, y0 * s, x1 * s, y1 * s), radius=raio * s, fill=cor)
 
     def linha(self, x0, y0, x1, y1, cor, esp=1):
-        self.d.line((x0 * S, y0 * S, x1 * S, y1 * S), fill=cor, width=esp * S)
+        s = self.s
+        self.d.line((x0 * s, y0 * s, x1 * s, y1 * s), fill=cor, width=round(esp * s))
 
     def barra(self, x, y, w, h, pct, cor, trilho=TRILHO):
         self.ret(x, y, x + w, y + h, trilho, raio=h / 2)
@@ -139,17 +161,18 @@ class Tela:
             self.ret(x, y, x + max(h, w * min(pct, 100) / 100), y + h, cor, raio=h / 2)
 
     def anel(self, cx, cy, r, esp, pct, cor):
-        caixa = ((cx - r) * S, (cy - r) * S, (cx + r) * S, (cy + r) * S)
-        self.d.arc(caixa, 0, 360, fill=TRILHO, width=esp * S)
+        s = self.s
+        caixa = ((cx - r) * s, (cy - r) * s, (cx + r) * s, (cy + r) * s)
+        self.d.arc(caixa, 0, 360, fill=TRILHO, width=round(esp * s))
         if pct > 0:
             fim = -90 + 360 * min(pct, 100) / 100
-            self.d.arc(caixa, -90, fim, fill=cor, width=esp * S)
+            self.d.arc(caixa, -90, fim, fill=cor, width=round(esp * s))
             for ang in (-90, fim):  # pontas arredondadas
                 a = math.radians(ang)
                 px = cx + (r - esp / 2) * math.cos(a)
                 py = cy + (r - esp / 2) * math.sin(a)
                 rr = esp / 2
-                self.d.ellipse(((px - rr) * S, (py - rr) * S, (px + rr) * S, (py + rr) * S), fill=cor)
+                self.d.ellipse(((px - rr) * s, (py - rr) * s, (px + rr) * s, (py + rr) * s), fill=cor)
 
     def grafico(self, x, y, w, h, valores, cor):
         """Gráfico de área dos últimos 60 s (0–100%)."""
@@ -163,10 +186,11 @@ class Tela:
         passo = (w - 8) / (n - 1)
         vs = valores[-n:]
         x0 = x + 4 + passo * (n - len(vs))
-        pts = [((x0 + i * passo) * S, (y + h - 3 - (h - 6) * min(v, 100) / 100) * S) for i, v in enumerate(vs)]
-        area = pts + [(pts[-1][0], (y + h - 3) * S), (pts[0][0], (y + h - 3) * S)]
+        s = self.s
+        pts = [((x0 + i * passo) * s, (y + h - 3 - (h - 6) * min(v, 100) / 100) * s) for i, v in enumerate(vs)]
+        area = pts + [(pts[-1][0], (y + h - 3) * s), (pts[0][0], (y + h - 3) * s)]
         self.d.polygon(area, fill=misturar(PAINEL, cor, 0.22))
-        self.d.line(pts, fill=cor, width=int(1.5 * S), joint="curve")
+        self.d.line(pts, fill=cor, width=int(1.5 * s), joint="curve")
 
     def caber(self, s, peso="Bold", max_w=100, tamanhos=(12, 10, 9)) -> int:
         """Maior tamanho de fonte em que o texto cabe na largura."""
@@ -176,7 +200,7 @@ class Tela:
         return tamanhos[-1]
 
     def final(self) -> Image.Image:
-        return self.img.resize((self.w, self.h), Image.LANCZOS)
+        return self.img.resize(self.pixels, Image.LANCZOS)
 
 
 # ---------- seções ----------
@@ -187,7 +211,8 @@ def cabecalho(t: Tela, u: UsoClaude, agora: datetime):
 
 
 def bloco_uso(t: Tela, u: UsoClaude, agora: datetime):
-    y_anel = 90
+    e = t.h - ALTURA  # a altura a mais de uma tela mais comprida
+    y_anel = 90 + e // 8
     for cx, rotulo, j in ((84, "SESSÃO 5H", u.cinco_horas), (236, "SEMANA", u.semana)):
         anel_uso(t, cx, y_anel, 46, 8, j, 28, base_num=y_anel + 10)
         t.texto(cx, y_anel + 62, rotulo, "Bold", 10, APAGADO, ancora="mm")
@@ -195,11 +220,11 @@ def bloco_uso(t: Tela, u: UsoClaude, agora: datetime):
 
     aviso = aviso_uso(u, agora)
     if aviso:
-        t.texto(LARGURA / 2, 182, aviso, "Regular", 9, AMBAR, ancora="mm")
+        t.texto(LARGURA / 2, 182 + e // 5, aviso, "Regular", 9, AMBAR, ancora="mm")
 
     # cartão "hoje"
-    y0 = 192
-    t.ret(12, y0, LARGURA - 12, y0 + 42, PAINEL, raio=8)
+    y0 = 192 + e // 4
+    t.ret(12, y0, LARGURA - 12, y0 + 42 + e // 10, PAINEL, raio=8)
     sess, cor_sess = texto_sessoes(u, agora)
     colunas = [
         ("TOKENS HOJE", tokens(total_de_tokens(u)), TEXTO),
@@ -207,12 +232,14 @@ def bloco_uso(t: Tela, u: UsoClaude, agora: datetime):
         ("SESSÕES", sess, cor_sess),
     ]
     for x, (rot, val, cor) in zip((24, 124, 192), colunas):
-        t.texto(x, y0 + 8, rot, "Bold", 8, FRACO)
-        t.texto(x, y0 + 21, val, "Bold", 13 if t.largura(val, "Bold", 13) < 112 else 11, cor)
+        t.texto(x, y0 + 8 + e // 20, rot, "Bold", 8, FRACO)
+        t.texto(x, y0 + 21 + e // 20, val, "Bold", 13 if t.largura(val, "Bold", 13) < 112 else 11, cor)
 
 
 def bloco_hardware(t: Tela, h: Hardware):
-    y = 246
+    e = t.h - ALTURA
+    y = 246 + e * 2 // 5
+    alto = e * 9 // 50  # a mais em cada gráfico
     t.texto(16, y, "HARDWARE", "Bold", 10, APAGADO)
     t.linha(16 + t.largura("HARDWARE ", "Bold", 10) + 2, y + 7, LARGURA - 16, y + 7, TRILHO)
 
@@ -223,14 +250,14 @@ def bloco_hardware(t: Tela, h: Hardware):
         t.texto(16, y + 13, valor, "Bold", 22, TEXTO)
         if detalhe:
             t.texto(16, y + 38, detalhe, "Regular", 9, FRACO)
-        t.grafico(112, y, LARGURA - 112 - 12, 46, hist, cor if pct is not None else FRACO)
+        t.grafico(112, y, LARGURA - 112 - 12, 46 + alto, hist, cor if pct is not None else FRACO)
 
     nucleos = "  ".join(f"{rot} {v:.0f}" for rot, v in h.nucleos)
     linha_carga(y + 16, "CPU", h.cpu_pct, nucleos, h.hist_cpu, CORAL)
-    linha_carga(y + 68, "GPU", h.gpu_pct, "" if h.macmon else "sem macmon", h.hist_gpu, AZUL)
+    linha_carga(y + 68 + alto, "GPU", h.gpu_pct, "" if h.macmon else "sem macmon", h.hist_gpu, AZUL)
 
     # RAM
-    yr = y + 122
+    yr = y + 122 + 2 * alto
     pct_ram = 100 * h.ram_usada / h.ram_total if h.ram_total else 0
     t.texto(16, yr, "RAM", "Bold", 10, APAGADO)
     t.texto(LARGURA - 16, yr, f"{gb(h.ram_usada)} / {gb(h.ram_total, 0)} GB", "Medium", 10, TEXTO, ancora="ra")
@@ -238,14 +265,14 @@ def bloco_hardware(t: Tela, h: Hardware):
 
     # mosaico 2x2
     yt = yr + 30
-    w, hh, gap = (LARGURA - 24 - 8) / 2, 34, 6
+    w, hh, gap = (LARGURA - 24 - 8) / 2, 34 + e // 10, 6
     for i, (rot, val) in enumerate(mosaico(h, sufixo_disco=" uso")):
         x = 12 + (i % 2) * (w + 8)
         yy = yt + (i // 2) * (hh + gap)
         t.ret(x, yy, x + w, yy + hh, PAINEL, raio=6)
-        t.texto(x + 8, yy + 6, rot, "Bold", 8, FRACO)
+        t.texto(x + 8, yy + 6 + e // 20, rot, "Bold", 8, FRACO)
         tam = 12 if t.largura(val, "Bold", 12) < w - 14 else 10
-        t.texto(x + 8, yy + 17, val, "Bold", tam, TEXTO)
+        t.texto(x + 8, yy + 17 + e // 20, val, "Bold", tam, TEXTO)
 
 
 # ---------- partes reaproveitadas pelas duas orientações ----------
@@ -306,7 +333,7 @@ def mosaico(h: Hardware, sufixo_disco: str = ""):
 
 # ---------- paisagem (480x320): uso à esquerda, hardware à direita ----------
 def paisagem(t: Tela, h: Hardware, u: UsoClaude, agora: datetime, visao=None):
-    div = 206  # divisória entre as colunas
+    div = 206 + (t.w - ALTURA) // 2  # divisória entre as colunas
     if visao is None:
         cabecalho(t, u, agora)
         t.linha(div, 36, div, t.h - 14, TRILHO)
@@ -320,13 +347,14 @@ def paisagem(t: Tela, h: Hardware, u: UsoClaude, agora: datetime, visao=None):
 
 def _coluna_claude(t: Tela, u: UsoClaude, agora: datetime, div: float):
     # --- coluna Claude ---
-    for cx, rotulo, j in ((58, "SESSÃO 5H", u.cinco_horas), (150, "SEMANA", u.semana)):
+    d = div - 206  # a largura a mais desta coluna
+    for cx, rotulo, j in ((58 + d // 4, "SESSÃO 5H", u.cinco_horas), (150 + 3 * d // 4, "SEMANA", u.semana)):
         anel_uso(t, cx, 86, 40, 7, j, 24)
         t.texto(cx, 142, rotulo, "Bold", 9, APAGADO, ancora="mm")
         t.texto(cx, 155, quando_reseta(j, agora), "Regular", 9, FRACO, ancora="mm")
     aviso = aviso_uso(u, agora)
     if aviso:
-        t.texto(104, 171, aviso, "Regular", 8, AMBAR, ancora="mm")
+        t.texto(104 + d // 2, 171, aviso, "Regular", 8, AMBAR, ancora="mm")
 
     sess, cor_sess = texto_sessoes(u, agora)
     linhas = [
@@ -341,7 +369,7 @@ def _coluna_claude(t: Tela, u: UsoClaude, agora: datetime, div: float):
         if i:
             t.linha(22, y, div - 20, y, TRILHO)
         t.texto(22, y + alt / 2, rot, "Bold", 8, FRACO, ancora="lm")
-        tam = t.caber(val, max_w=96, tamanhos=(14, 12, 10))
+        tam = t.caber(val, max_w=96 + d, tamanhos=(14, 12, 10))
         t.texto(div - 20, y + alt / 2, val, "Bold", tam, cor, ancora="rm")
 
 
@@ -426,21 +454,24 @@ def _coluna_agente(t: Tela, v, x0: float, x1: float, y: float) -> None:
 
 
 def desenhar(h: Hardware, u: UsoClaude, agora: datetime | None = None, paisagem_: bool = False,
-             visao=None) -> Image.Image:
+             visao=None, geometria: Geometria | None = None) -> Image.Image:
+    """O clássico. `geometria` (da orientação pedida) desenha numa tela de mais pixels; sem ela, 480x320 ou 320x480."""
     agora = agora or datetime.now()
+    if geometria is not None and (geometria.largura >= geometria.altura) != paisagem_:
+        raise ValueError(f"geometria {geometria.largura}x{geometria.altura} não é da orientação pedida")
     if paisagem_:
-        t = Tela(ALTURA, LARGURA)  # 480x320
+        t = Tela(ALTURA, LARGURA, geometria=geometria)  # sem geometria, 480x320
         if visao is None:
             paisagem(t, h, u, agora)
         else:
             paisagem(t, h, u, agora, visao)
     else:
-        t = Tela()
+        t = Tela(geometria=geometria)
         if visao is None:
             cabecalho(t, u, agora)
             bloco_uso(t, u, agora)
         else:
             _cabecalho_agente(t, visao, agora)
-            _coluna_agente(t, visao, 16, LARGURA - 16, 34)  # termina antes do hardware (y 246)
+            _coluna_agente(t, visao, 16, LARGURA - 16, 34 + (t.h - ALTURA) // 5)  # termina antes do hardware
         bloco_hardware(t, h)
     return t.final()

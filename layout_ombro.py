@@ -13,9 +13,10 @@ from PIL import Image
 
 from coletores.claude import Janela, UsoClaude
 from coletores.hardware import Hardware
+from geometria import PADRAO, Geometria
 from mascote import COL_X, COL_Y, Mascote
 from render import (
-    AMBAR, APAGADO, AZUL, CORAL, FRACO, S, TEXTO, VERDE, VERMELHO, Tela, aviso_uso, cor_uso, gb, quando_reseta, tokens,
+    AMBAR, APAGADO, AZUL, CORAL, FRACO, TEXTO, VERDE, VERMELHO, Tela, aviso_uso, cor_uso, gb, quando_reseta, tokens,
     tokens_de_saida, total_de_tokens,
 )
 
@@ -31,12 +32,24 @@ def _yc(i: float) -> float:
     return Y0 + LINHA * (i + .5)
 
 
+def _extra(t: Tela) -> int:
+    """A largura a mais de uma tela mais larga que 480x320."""
+    return t.w - LARGURA
+
+
+def _celulas(t: Tela) -> int:
+    """Quantos caracteres a mais cabem na largura a mais."""
+    return int(_extra(t) / PASSO)
+
+
 def _linha(t: Tela, x: float, y: float, segs) -> float:
     """Escreve segmentos (texto, cor, peso) um caractere por vez, no passo fixo; devolve o x final."""
     for s, cor, peso in segs:
         for ch in s:
             if ch != " ":
                 t.texto(x, y, ch, peso, TAM, cor, ancora="lm")
+                if ch == "█" and t.escala != 1:  # numa escala fracionária, sobra um fio entre dois blocos: repete 1 px ao lado
+                    t.texto(x + 1 / t.s, y, ch, peso, TAM, cor, ancora="lm")
             x += PASSO
     return x
 
@@ -100,20 +113,20 @@ def _grafico_tokens(t: Tela, por_hora: list, x: float, y: float, w: float, h: fl
     if len(vals) < 2 or pico <= 0:
         return "—", 0
     passo, pad = w / 24, 4
-    pts = [((x + hora * passo + passo / 2) * S, (y + h - pad - v / pico * (h - 2 * pad)) * S) for hora, v in vals]
-    t.d.line(pts, fill=cor, width=int(1.7 * S), joint="curve")
+    pts = [((x + hora * passo + passo / 2) * t.s, (y + h - pad - v / pico * (h - 2 * pad)) * t.s) for hora, v in vals]
+    t.d.line(pts, fill=cor, width=int(1.7 * t.s), joint="curve")
     for px, py in (pts[0], pts[-1]):  # pontas arredondadas
-        r = .85 * S
+        r = .85 * t.s
         t.d.ellipse((px - r, py - r, px + r, py + r), fill=cor)
     ux, uy = pts[-1]
-    r = 2.6 * S
+    r = 2.6 * t.s
     t.d.ellipse((ux - r, uy - r, ux + r, uy + r), fill=cor_ponto)
     hora_pico = max(vals, key=lambda hv: hv[1])[0]
     return f"pico {hora_pico}h", pico
 
 
-def _x_aviso(msg: str) -> float:
-    return (LARGURA - (2 + len(msg)) * PASSO) / 2
+def _x_aviso(msg: str, largura: int = LARGURA) -> float:
+    return (largura - (2 + len(msg)) * PASSO) / 2
 
 
 def _aviso(t: Tela, espera: str | None, nota: str = "") -> None:
@@ -123,14 +136,15 @@ def _aviso(t: Tela, espera: str | None, nota: str = "") -> None:
     """
     y = 304
     if espera:
-        _linha(t, _x_aviso(espera) + 2 * PASSO, y, [(espera, AMBAR, "Regular")])
+        _linha(t, _x_aviso(espera, t.w) + 2 * PASSO, y, [(espera, AMBAR, "Regular")])
     elif nota:  # sem o ✓: não dá para afirmar que está tudo certo
-        _linha(t, _x_aviso(nota) + 2 * PASSO, y, [(nota, APAGADO, "Regular")])
+        _linha(t, _x_aviso(nota, t.w) + 2 * PASSO, y, [(nota, APAGADO, "Regular")])
     else:
         msg = "nenhuma sessão esperando"
-        x = _x_aviso(msg)
+        x = _x_aviso(msg, t.w)
         cx, cy = x + PASSO / 2, y  # ✓ desenhado à mão
-        t.d.line([((cx - 3.2) * S, cy * S), ((cx - 1) * S, (cy + 2.6) * S), ((cx + 3.4) * S, (cy - 3) * S)], fill=FRACO, width=int(1.4 * S), joint="curve")
+        s = t.s
+        t.d.line([((cx - 3.2) * s, cy * s), ((cx - 1) * s, (cy + 2.6) * s), ((cx + 3.4) * s, (cy - 3) * s)], fill=FRACO, width=int(1.4 * s), joint="curve")
         _linha(t, x + 2 * PASSO, y, [(msg, FRACO, "Regular")])
 
 
@@ -138,8 +152,9 @@ def _triangulo(t: Tela, espera: str, agora_mono: float) -> None:
     """O ▲ antes de quem espera você, pulsando devagar (opacidade 0,35 a 1)."""
     pulso = .675 + .325 * math.cos(math.tau * agora_mono / 1.8)
     cor = tuple(int(AMBAR[i] * pulso + 18 * (1 - pulso)) for i in range(3))
-    tx, ty, s = _x_aviso(espera) + PASSO / 2, 304, 3.6  # desenhado à mão: não depende de a fonte ter o glifo
-    t.d.polygon([(tx * S, (ty - s) * S), ((tx - s) * S, (ty + s * .8) * S), ((tx + s) * S, (ty + s * .8) * S)], fill=cor)
+    tx, ty, s = _x_aviso(espera, t.w) + PASSO / 2, 304, 3.6  # desenhado à mão: não depende de a fonte ter o glifo
+    e = t.s
+    t.d.polygon([(tx * e, (ty - s) * e), ((tx - s) * e, (ty + s * .8) * e), ((tx + s) * e, (ty + s * .8) * e)], fill=cor)
 
 
 # ---------- a parte da tela que não anima ----------
@@ -186,7 +201,7 @@ def _desenhar_fixo(t: Tela, f: Fixo) -> None:
         y = _yc(2 + 2 * i)
         pct = jan[0] if jan else 0
         cor = (cor_uso(pct) if base is None else (cor_uso(pct) if pct >= 75 else base)) if jan else FRACO
-        _linha(t, X0, y, [(rot + "  ", APAGADO, "Regular"), (_barra(pct, 20), cor, "Regular"), (" ", TEXTO, "Regular"),
+        _linha(t, X0, y, [(rot + "  ", APAGADO, "Regular"), (_barra(pct, 20 + _celulas(t)), cor, "Regular"), (" ", TEXTO, "Regular"),
                           (f"{pct:.0f}%" if jan else "—", TEXTO, "Bold")])
         _linha(t, X0 + 12 * PASSO, _yc(3 + 2 * i), [(jan[1] if jan else "—", FRACO, "Regular")])
     if f.aviso:
@@ -201,15 +216,15 @@ def _desenhar_fixo(t: Tela, f: Fixo) -> None:
     for st in f.status:  # uma bolinha por sessão, uma célula cada
         r = 3.3
         cx = x + PASSO / 2
-        t.d.ellipse(((cx - r) * S, (y - r) * S, (cx + r) * S, (y + r) * S), fill=cores_status.get(st, FRACO))
+        t.d.ellipse(((cx - r) * t.s, (y - r) * t.s, (cx + r) * t.s, (y + r) * t.s), fill=cores_status.get(st, FRACO))
         x += PASSO
     _linha(t, x + PASSO, y, [(f.rotulo, CORAL, "Regular")])
 
     # separador
-    t.ret(X0, _yc(10) - .75, X0 + 45 * PASSO, _yc(10) + .75, (74, 70, 66))
+    t.ret(X0, _yc(10) - .75, X0 + 45 * PASSO + _extra(t), _yc(10) + .75, (74, 70, 66))
 
     # tokens por hora: rótulo à esquerda, linha do dia à direita
-    pico_txt, _ = _grafico_tokens(t, list(f.por_hora), 90, 257, 374, 32)
+    pico_txt, _ = _grafico_tokens(t, list(f.por_hora), 90, 257, 374 + _extra(t), 32)
     _linha(t, X0, _yc(12), [("tokens/h", APAGADO, "Regular")])
     _linha(t, X0, _yc(13), [(pico_txt, FRACO, "Regular")])
 
@@ -218,8 +233,9 @@ def _desenhar_fixo(t: Tela, f: Fixo) -> None:
 
 def _cpu_ram(t: Tela, h: Hardware) -> None:
     pct_ram = 100 * h.ram_usada / h.ram_total if h.ram_total else 0
-    _linha(t, X0, _yc(11), [("cpu", APAGADO, "Regular"), (" ", TEXTO, "Regular"), (_barra(h.cpu_pct, 10), CORAL, "Regular"), (f" {h.cpu_pct:.0f}%   ", TEXTO, "Regular"),
-                            ("ram", APAGADO, "Regular"), (" ", TEXTO, "Regular"), (_barra(pct_ram, 10), AZUL, "Regular"),
+    n = 10 + _celulas(t) // 2
+    _linha(t, X0, _yc(11), [("cpu", APAGADO, "Regular"), (" ", TEXTO, "Regular"), (_barra(h.cpu_pct, n), CORAL, "Regular"), (f" {h.cpu_pct:.0f}%   ", TEXTO, "Regular"),
+                            ("ram", APAGADO, "Regular"), (" ", TEXTO, "Regular"), (_barra(pct_ram, n), AZUL, "Regular"),
                             (f" {gb(h.ram_usada)}/{gb(h.ram_total, 0)}G", TEXTO, "Regular")])
 
 
@@ -236,13 +252,14 @@ def _cortar(s: str, n: int) -> str:
 
 
 def _desenhar_agente(t: Tela, v) -> None:
+    cloud, toda = COLUNAS_COM_CLOUD + _celulas(t), COLUNAS + _celulas(t)
     titulo = f"{v.titulo}@ombro"
     _linha(t, X0, _yc(0), [(titulo, CORAL, "Regular"), (f" ~ {v.modo}", APAGADO, "Regular")])
-    _linha(t, X0, _yc(2), [(_cortar(v.rotulo, COLUNAS_COM_CLOUD), TONS[v.tom], "Bold")])
-    _linha(t, X0, _yc(3), [(_cortar(v.mensagem, COLUNAS_COM_CLOUD), FRACO, "Regular")])
+    _linha(t, X0, _yc(2), [(_cortar(v.rotulo, cloud), TONS[v.tom], "Bold")])
+    _linha(t, X0, _yc(3), [(_cortar(v.mensagem, cloud), FRACO, "Regular")])
     for i, (projeto, estado, tom, _) in enumerate(v.linhas):
         _linha(t, X0, _yc(4 + i), [(f"{_cortar(projeto, 13):<14}", TEXTO, "Regular"),
-                                   (_cortar(estado, COLUNAS_COM_CLOUD - 14), TONS[tom], "Regular")])
+                                   (_cortar(estado, cloud - 14), TONS[tom], "Regular")])
     _linha(t, X0, _yc(7), [("tokens hoje", APAGADO, "Regular"), (f" {v.tokens}   ", TEXTO, "Regular"),
                            ("saída", APAGADO, "Regular"), (f" {v.saida}", TEXTO, "Regular")])
     y = _yc(8)
@@ -250,17 +267,17 @@ def _desenhar_agente(t: Tela, v) -> None:
     cores = {"busy": CORAL, "waiting": AMBAR, "idle": VERDE, "error": VERMELHO, "unknown": FRACO}
     for st in v.pontos[:6]:
         r, cx = 3.3, x + PASSO / 2
-        t.d.ellipse(((cx - r) * S, (y - r) * S, (cx + r) * S, (y + r) * S), fill=cores[st])
+        t.d.ellipse(((cx - r) * t.s, (y - r) * t.s, (cx + r) * t.s, (y + r) * t.s), fill=cores[st])
         x += PASSO
-    _linha(t, X0, _yc(9), [(_cortar(v.resumo, COLUNAS_COM_CLOUD), FRACO, "Regular")])
-    t.ret(X0, _yc(10) - .75, X0 + 45 * PASSO, _yc(10) + .75, (74, 70, 66))
+    _linha(t, X0, _yc(9), [(_cortar(v.resumo, cloud), FRACO, "Regular")])
+    t.ret(X0, _yc(10) - .75, X0 + 45 * PASSO + _extra(t), _yc(10) + .75, (74, 70, 66))
     _linha(t, X0, _yc(12), [("tokens/h", APAGADO, "Regular"), ("  não informado", FRACO, "Regular")])
-    msg = _cortar(v.rodape, COLUNAS - 3)
-    _linha(t, _x_aviso(msg) + 2 * PASSO, 304, [(msg, TONS[v.tom_rodape] if v.tom_rodape != "ok" else FRACO, "Regular")])
+    msg = _cortar(v.rodape, toda - 3)
+    _linha(t, _x_aviso(msg, t.w) + 2 * PASSO, 304, [(msg, TONS[v.tom_rodape] if v.tom_rodape != "ok" else FRACO, "Regular")])
 
 
 def desenhar_ombro(h: Hardware, u: UsoClaude, mascote: Mascote, agora: datetime, agora_mono: float,
-                   usar_cache: bool = True, visao=None) -> Image.Image:
+                   usar_cache: bool = True, visao=None, geometria: Geometria = PADRAO) -> Image.Image:
     """O quadro inteiro. A parte parada sai do quadro anterior quando nada nela mudou (ver `Fixo`).
 
     As partes que mudam a cada quadro (CPU e RAM, o ▲, o cloud) não se sobrepõem às paradas, então
@@ -268,22 +285,24 @@ def desenhar_ombro(h: Hardware, u: UsoClaude, mascote: Mascote, agora: datetime,
     """
     global _ultimo_fixo
     f = visao if visao is not None else fixo(u, mascote.estado, agora)
-    if usar_cache and _ultimo_fixo is not None and _ultimo_fixo[0] == f:
-        t = Tela(LARGURA, ALTURA, img=_ultimo_fixo[1].copy())
+    chave = (f, geometria)
+    if usar_cache and _ultimo_fixo is not None and _ultimo_fixo[0] == chave:
+        t = Tela(img=_ultimo_fixo[1].copy(), geometria=geometria)
     else:
-        t = Tela(LARGURA, ALTURA)
+        t = Tela(geometria=geometria)
         if visao is not None:
             _desenhar_agente(t, visao)
         else:
             _desenhar_fixo(t, f)
         if usar_cache:
-            _ultimo_fixo = (f, t.img.copy())
+            _ultimo_fixo = (chave, t.img.copy())
     _cpu_ram(t, h)
     if visao is not None:
         if visao.tom_rodape in ("alerta", "erro"):
-            _triangulo(t, _cortar(visao.rodape, COLUNAS - 3), agora_mono)
+            _triangulo(t, _cortar(visao.rodape, COLUNAS + _celulas(t) - 3), agora_mono)
     elif f.espera:
         _triangulo(t, f.espera, agora_mono)
-    cam = mascote.camada(agora_mono)  # o cloud, na coluna reservada à direita
-    t.img.paste(cam, (COL_X * S, COL_Y * S), cam)
+    # o cloud, na coluna reservada à direita
+    cam = mascote.camada(agora_mono) if geometria.k == 1 else mascote.camada(agora_mono, escala=geometria.k)
+    t.img.paste(cam, (round((COL_X + _extra(t)) * t.s), round(COL_Y * t.s)), cam)
     return t.final()

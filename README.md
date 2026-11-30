@@ -36,7 +36,8 @@ mostrando antes o que muda), mostra a prévia da telinha e cuida do serviço em 
 - **Menu Bar**: o cloud com o resumo; notificações opcionais quando uma sessão espera você
 
 **Compatibilidade:** Mac com Apple Silicon (M1 ou mais novo) e macOS 13 ou mais novo. A telinha USB é opcional;
-no app, a revisão A (a Turing de 3,5", 480×320). Claude Code, Codex e Cursor são opcionais.
+no app, a revisão A (a Turing de 3,5", 480×320) e, **em caráter experimental**, a
+TURZX 5,2" (1280×720; ver [Duas telas](#duas-telas-35-e-52)). Claude Code, Codex e Cursor são opcionais.
 
 ### Instalar
 
@@ -251,6 +252,27 @@ python3 tela.py --usb --revisao A
 - `--brilho 30` é o padrão: a revisão A esquenta acima de 50 %.
 - `--intervalo 0.2` é o padrão dos layouts com o cloud (5 quadros por segundo). O cloud anima, então o ritmo é maior que no painel clássico (1 por segundo).
 - Feche outros programas que usem a tela (o app do fabricante, por exemplo): só um processo consegue abrir a porta serial.
+
+### Duas telas: 3,5" e 5,2"
+
+> O suporte à TURZX 5,2" é **experimental**. Numa tela física, foram observados o JPEG enviado pelo driver, os quatro
+> layouts, os Mascotinhos com estados e animações, e a reconexão e a troca de ida e volta com a 3,5" sem reiniciar o
+> daemon (com erros de desconexão transitórios, recuperados). Uma sessão de estabilidade de 15 min 26 s manteve cerca
+> de 4,9 quadros confirmados por segundo, sem erros USB nem reconexões inesperadas. **Pendentes:** providers reais,
+> app Desktop/Tauri empacotado, comparação da prévia com a tela e CI remota (incluindo confirmação de Python 3.9).
+> O brilho é indisponível na 5,2" e
+> usar as duas ao mesmo tempo está fora do escopo. Detalhes, fontes e o registro dos testes:
+> [docs/protocolo-tur-usb.md](docs/protocolo-tur-usb.md).
+
+Com `--usb` (fora do `--transporte serial`), o Ombro escolhe **uma** tela sozinho: a 5,2" (`1cbe:0050`) se estiver
+plugada; senão a de sempre; senão nenhuma, e o monitoramento e a prévia seguem. Plugar, tirar e trocar vale sem
+reiniciar. Se a 5,2" falha, ele diz o erro e continua nela, sem passar sozinho para a outra.
+
+- Os quatro layouts são desenhados na resolução da tela (1280×720; o clássico em pé, 720×1280), sem aumentar o quadro
+  pequeno. A prévia é o próprio quadro enviado.
+- "Girar 180°" é feito no computador. O **brilho não é ajustável** na 5,2" por enquanto.
+- Preferências, avatares, cores e agentes são os mesmos nas duas telas.
+- Precisa do `pyusb`, do `libusb` e do `pycryptodome` (no `requirements.txt` e dentro do Ombro.app).
 
 **Cabo solto ou tela desligada:** o programa não fecha. Ele avisa no terminal, tenta de novo a cada 3 s e, quando a tela volta, reconfigura brilho e orientação e manda o quadro inteiro. Também dá para iniciar com a tela desconectada: ela começa a mostrar assim que for plugada.
 
@@ -480,6 +502,9 @@ agentes, os hooks e o layout multiagente estão na seção 9; o ombrod, a IPC e 
 | `avatares.py`, `avatars/` | Os avatares (formato do open-bot-avatar): o catálogo, a geometria para a telinha e a escolha por agente |
 | `render.py` | Cores, fontes, formatação pt-BR e o painel clássico |
 | `saida.py` | Simulador no navegador e envio para a tela USB (com reconexão) |
+| `telas.py` | Escolhe uma tela USB (5,2" ou a de sempre), troca e reconecta |
+| `tur_usb.py` | Driver da TURZX 5,2" (experimental) |
+| `geometria.py` | A resolução de cada quadro e o lápis em escala |
 | `usb_direto.py` | Driver da revisão A direto no endpoint USB, para o Mac |
 | `coletores/hardware.py` | psutil + macmon |
 | `coletores/claude.py` | Uso do plano, tokens de hoje (e por hora), sessões abertas e quem espera você |

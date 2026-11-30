@@ -21,6 +21,12 @@ classe pela outra) e os valores do protocolo da tela (comandos e orientações),
 `lcd_comm_rev_a.py`. O `saida.py` só importa a biblioteca quando ela foi clonada à parte, no uso pelo repositório; no
 app ela não existe e esse caminho não roda.
 
+## A TURZX 5,2" (`tur_usb.py`)
+
+Também é código do próprio Ombro. Ele usa **fatos** do protocolo publicados num documento de um repositório GPL-3.0 e
+no README de um repositório MIT, sem copiar texto ou código deles e sem executar nada de lá; as fontes, os commits e
+os limites estão em [protocolo-tur-usb.md](protocolo-tur-usb.md). Não houve avaliação jurídica formal.
+
 ## O desenho do mascote
 
 O contorno antigo do cloud (`dados_cloud.py`) tinha sido medido num desenho de terceiros (a "KEY de formas dos
@@ -58,6 +64,7 @@ um componente não tiver texto. No app: Ajustes > Sobre > Avisos de terceiros.
 | numpy | BSD-3-Clause e outras permissivas | o wheel traz OpenBLAS (BSD-3), libgfortran e libgcc_s (GPL-3.0 com a exceção de runtime do GCC, que permite a redistribuição) e libquadmath (LGPL-2.1-or-later) |
 | libusb 1.0.30 (via libusb-package) | LGPL-2.1-or-later | biblioteca dinâmica, sem modificação; o texto completo da LGPL-2.1 vai junto (`app/backend/licenses/LGPL-2.1.txt`, da gnu.org) e o código-fonte está em <https://github.com/libusb/libusb> |
 | mascotinhos (o desenho do mascote da telinha) | MIT; a JetBrains Mono Bold que vem nele, OFL-1.1 | `LICENSE`, `NOTICE` (as partes derivadas do Ombro Screen) e `OFL.txt` vão em `python/mascotinhos/licenses/` |
+| PyCryptodome 3.24.1 (só o DES do formato de pacote da TURZX 5,2") | BSD-2-Clause em parte, domínio público em parte | wheel `abi3 universal2` com hash fixado; o `LICENSE.rst` e o `AUTHORS.rst` dele vão em `python/pycryptodome/`; os testes internos (`Crypto/SelfTest`) não vão |
 | psutil, pyusb, pyserial | BSD-3-Clause | o wheel do pyserial não traz o texto: o build gera o BSD-3 padrão com o copyright do próprio pyserial |
 | importlib_resources, libusb-package | Apache-2.0 | |
 | 249 crates Rust do app | MIT, Apache-2.0, BSD, Zlib, Unicode-3.0, MPL-2.0 (5 crates do Servo) | nenhum GPL/LGPL/AGPL; os 18 que não publicam o arquivo de licença recebem o texto padrão da licença declarada, com os autores do Cargo.toml |

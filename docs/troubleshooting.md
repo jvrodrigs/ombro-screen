@@ -71,6 +71,9 @@ mostrado no terminal; só vai para um arquivo com `--output`, e esse arquivo nas
 | ombrod `degraded` com `instance: legacy_conflict` | Um `tela.py` de antes da Fase 4 (o LaunchAgent antigo) está com a tela. O ombrod espera ele sair, conferindo a cada 10 s. Migre: `python3 -m ombro service migrate`. |
 | `display: error` | A tela está lá mas falhou (porta ocupada por outro programa, por exemplo). `python3 -m ombro display` mostra o último erro; o ombrod tenta de novo a cada 3 s. |
 | `display: disconnected` | Sem a tela. Não é falha: o ombrod segue e começa a mostrar quando ela for plugada. |
+| A 5,2" está plugada junto com a 3,5" e só a 5,2" mostra | É a regra: uma tela por vez, com prioridade para a 5,2". Para usar a 3,5", tire a 5,2". |
+| `um aparelho 1cbe:0050 foi ignorado: …` | Os descritores USB não são os esperados; o Ombro não transmite nada a ele. |
+| Erro na TURZX 5,2" que se repete | Ele continua tentando a mesma. Erros de desconexão transitórios numa troca de cabo já foram vistos e passaram sozinhos. Se persistir, tire e ponha o cabo. O suporte é experimental ([protocolo-tur-usb.md](protocolo-tur-usb.md)); para medir tempos numa sessão de desenvolvimento, [o diagnóstico](protocolo-tur-usb.md#diagnóstico-de-tempos-desenvolvimento). |
 | `storage: memory_only` | O `state.db` não abriu (corrompido, de versão mais nova, sem permissão). O Ombro segue sem lembrar das sessões ao reiniciar. `ombro doctor` diz o motivo; para começar do zero, mova o arquivo. |
 | simulador `error`: porta indisponível | Outra coisa usa a porta 5680. Use `--porta-sim` (ou `porta_sim` no config.json). |
 | `integração parcial` ou `desatualizada` | `python3 -m ombro integrations install <agente>` (veja `--dry-run` antes). |

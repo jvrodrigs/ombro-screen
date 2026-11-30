@@ -120,7 +120,7 @@ export function LayoutSettings({ config }: { config: ConfigStore }) {
         <>
           <Toggle
             label="Layout clássico deitado"
-            description="Deitado (480×320) em vez de em pé (320×480). Muda na hora."
+            description="Deitado em vez de em pé, na resolução da tela em uso. Muda na hora."
             checked={valores.paisagem === true}
             pending={config.busy("paisagem")}
             disabled={!config.config}

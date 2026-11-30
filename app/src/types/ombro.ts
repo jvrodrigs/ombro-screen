@@ -240,9 +240,16 @@ export interface DisplayStatus {
   brightness?: number | null;
   orientation?: string | null;
   layout: string;
-  /** O tamanho do quadro na orientação em uso (o clássico em pé é 320×480). */
+  /** O tamanho do quadro: o da tela escolhida, na orientação em uso (sem tela, 480×320 ou 320×480). */
   width?: number;
   height?: number;
+  /** A tela USB escolhida ("1cbe:0050", "1a86:5722"); null sem nenhuma (ou numa revisão sem identificação). */
+  device?: string | null;
+  model?: string | null;
+  /** O que essa tela permite ajustar; null sem tela. Um ombrod anterior não manda o campo. */
+  capabilities?: { brightness: boolean; rotate: boolean } | null;
+  /** Algo plugado que não foi usado, e por quê. */
+  warning?: string | null;
   frames: number;
   last_frame_at: string | null;
   connected_since?: string | null;

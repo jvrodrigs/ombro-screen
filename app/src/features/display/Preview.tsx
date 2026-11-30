@@ -72,7 +72,7 @@ export function Preview({ intervalMs = 1000, zoomable = true }: { intervalMs?: n
             onChange={setZoom}
             options={[
               { value: "fit", label: "Ajustar" },
-              { value: "1", label: "1×", title: "Tamanho real da tela (480×320)" },
+              { value: "1", label: "1×", title: `Um pixel da imagem por ponto (${w}×${h})` },
               { value: "2", label: "2×" },
             ]}
           />

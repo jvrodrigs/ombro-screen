@@ -76,6 +76,10 @@ export function DisplayPage() {
     setArraste(null);
   };
 
+  // um ombrod de antes não manda o modelo: a página fica como era
+  const comModelo = d?.kind === "usb" && d.model !== undefined;
+  const semBrilho = d?.kind === "usb" && d.capabilities?.brightness === false;
+
   const brilhoOpt = cfg.options.get("brilho");
   const pendentes = Object.keys(cfg.pending);
   const w = d?.width ?? 480;
@@ -115,12 +119,18 @@ export function DisplayPage() {
               items={[
                 ["Tipo", d ? (d.kind === "usb" ? "Tela USB" : d.kind === "simulator" ? "Simulador (prévia)" : "Nenhuma") : DASH],
                 ["Conexão", con.label],
+                ...(comModelo
+                  ? ([
+                      ["Modelo", d.model ?? "Nenhuma tela detectada"],
+                      ["Identificação", <span className="mono">{d.device ?? DASH}</span>],
+                    ] as [string, React.ReactNode][])
+                  : []),
                 ...(d?.kind === "usb"
                   ? ([
-                      ["Revisão", d.revision ? (REVISOES[d.revision] ?? d.revision) : DASH],
+                      ...(comModelo && !d.revision ? [] : [["Revisão", d.revision ? (REVISOES[d.revision] ?? d.revision) : DASH]]),
                       ["Transporte", d.transport ? (TRANSPORTES[d.transport] ?? d.transport) : DASH],
-                      ["Porta", <span className="mono">{d.port ?? DASH}</span>],
-                      ["Brilho", d.brightness != null ? `${d.brightness}%` : DASH],
+                      ...(comModelo && !d.port ? [] : [["Porta", <span className="mono">{d.port ?? DASH}</span>]]),
+                      ["Brilho", semBrilho ? "Sem ajuste nesta tela" : d.brightness != null ? `${d.brightness}%` : DASH],
                       ["Orientação", d.orientation ? (ORIENTATION[d.orientation] ?? d.orientation) : DASH],
                       ["Conectada", d.connected_since ? ago(d.connected_since) : DASH],
                     ] as [string, React.ReactNode][])
@@ -130,6 +140,7 @@ export function DisplayPage() {
                 ["Último quadro", d?.last_frame_at ? ago(d.last_frame_at) : DASH],
               ]}
             />
+            {d?.warning && <Notice tone="warning">{d.warning}</Notice>}
             {d?.last_error && (
               <Notice tone={d.kind === "usb" ? "warning" : "info"} title="Último erro">
                 {d.last_error}
@@ -162,7 +173,8 @@ export function DisplayPage() {
           <Notice tone="info">Gravado e em uso. A tela USB está desconectada e recebe a mudança ao reconectar.</Notice>
         )}
         <p className="muted small">
-          Girar muda só a tela física, não os dados nem o desenho: a prévia mostra o quadro como você o vê, de pé.
+          Girar muda só o que vai para a tela física, não os dados nem o desenho: a prévia mostra o quadro como você o vê, de
+          pé.
           {!usb && " Sem a tela USB, o giro fica gravado e vale quando ela for ligada."}
         </p>
       </Card>
@@ -181,15 +193,21 @@ export function DisplayPage() {
           max={brilhoOpt?.max ?? 100}
           step={5}
           value={brilho ?? 0}
-          disabled={brilho == null}
+          disabled={brilho == null || semBrilho}
           onChange={(e) => setArraste(Number(e.target.value))}
           onPointerUp={(e) => enviarBrilho(Number((e.target as HTMLInputElement).value))}
           onKeyUp={(e) => enviarBrilho(Number((e.target as HTMLInputElement).value))}
           aria-describedby="brilho-d"
         />
         <p id="brilho-d" className="muted small">
-          {valores.revisao === "A" && (brilho ?? 0) > 50 ? "Acima de 50% a revisão A esquenta. " : ""}
-          {usb ? "Muda na hora e fica gravado." : "Fica gravado e vale quando a tela USB estiver ligada."}
+          {semBrilho ? (
+            `O brilho da ${d?.model ?? "tela"} ainda não pode ser ajustado pelo Ombro: o comando ainda não foi comprovado nesta tela. O valor guardado continua valendo para a TURZX 3,5".`
+          ) : (
+            <>
+              {valores.revisao === "A" && (brilho ?? 0) > 50 ? "Acima de 50% a revisão A esquenta. " : ""}
+              {usb ? "Muda na hora e fica gravado." : "Fica gravado e vale quando a tela USB estiver ligada."}
+            </>
+          )}
         </p>
         {erro?.onde === "brilho" && <Notice tone="critical">{erro.texto}</Notice>}
       </Card>
@@ -239,6 +257,9 @@ function HardwareForm({ cfg }: { cfg: ConfigStore }) {
   return (
     <Card>
       <Toggle label="Usar a tela USB" description="Desligado, o Ombro só desenha a prévia." checked={valor("usb") === true} onChange={(v) => set("usb", v)} />
+      <p className="muted small">
+        A TURZX 5,2" é reconhecida sozinha e tem prioridade; uma tela por vez. A revisão abaixo vale para a outra tela.
+      </p>
       <div className="field">
         <label htmlFor="revisao">Revisão do hardware</label>
         <select id="revisao" value={String(valor("revisao"))} onChange={(e) => set("revisao", e.target.value)} disabled={valor("usb") !== true}>
@@ -264,7 +285,10 @@ function HardwareForm({ cfg }: { cfg: ConfigStore }) {
             </option>
           ))}
         </select>
-        <p className="muted small">No Mac, a revisão A vai pelo USB direto (o automático já escolhe).</p>
+        <p className="muted small">
+          No Mac, a revisão A vai pelo USB direto (o automático já escolhe). Com a porta serial escolhida, a TURZX 5,2" não é
+          procurada.
+        </p>
       </div>
       <div className="form-footer">
         <span className={sujo ? "tone-warning small" : "muted small"}>

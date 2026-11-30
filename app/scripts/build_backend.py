@@ -7,9 +7,9 @@
   .venv/bin/python -I app/scripts/build_backend.py --sign -  assinatura ad-hoc (builds locais), também com hardened runtime
 
 Resultado (o tauri.release.conf.json leva as duas pastas para Contents/Resources/):
-  bundle-resources/runtime/   CPython 3.14 (python-build-standalone), com Pillow, psutil, pyserial, numpy, pyusb, o
-                              mascotinhos (o desenho do mascote) e a libusb do libusb-package; sem pip, tkinter, testes
-                              nem cabeçalhos
+  bundle-resources/runtime/   CPython 3.14 (python-build-standalone), com Pillow, psutil, pyserial, numpy, pyusb,
+                              PyCryptodome (só o formato de pacote da TURZX 5,2"), o mascotinhos (o desenho do mascote)
+                              e a libusb do libusb-package; sem pip, tkinter, testes nem cabeçalhos
   bundle-resources/backend/   o código do Ombro (o mesmo do repositório), pré-compilado
   bundle-resources/licenses/  THIRD_PARTY_NOTICES.md e o texto da licença de tudo o que vai no app
 
@@ -62,9 +62,9 @@ MACOS_MIN = (13, 0)
 # O código do Ombro que vai no app (lista explícita: nada de testes, scripts, docs, .venv ou a biblioteca GPL).
 PASTAS = ["ombro", "core", "providers", "coletores", "fontes", "avatars", "integrations"]
 ARQUIVOS = [
-    "apresentacao.py", "avatares.py", "config.py", "layout_minimal_v2.py", "layout_multiagente.py", "layout_ombro.py",
+    "apresentacao.py", "avatares.py", "config.py", "geometria.py", "layout_minimal_v2.py", "layout_multiagente.py", "layout_ombro.py",
     "logging_config.py", "mascote.py", "ombro_hook.py", "ombrod.py", "render.py", "saida.py", "statusline_tap.py",
-    "tela.py", "usb_direto.py",
+    "tela.py", "telas.py", "tur_usb.py", "usb_direto.py",
 ]
 
 # O que sai do runtime: não é usado pelo Ombro e só aumenta o app (e o que precisa ser assinado).
@@ -148,6 +148,9 @@ def podar(runtime: Path) -> None:
     for testes in list((runtime / "lib" / f"python{PY}" / "site-packages").rglob("tests")):
         if testes.is_dir():
             shutil.rmtree(testes)
+    selftest = runtime / "lib" / f"python{PY}" / "site-packages" / "Crypto" / "SelfTest"  # os testes do PyCryptodome
+    if selftest.is_dir():
+        shutil.rmtree(selftest)
     for cache in list(runtime.rglob("__pycache__")):
         shutil.rmtree(cache)
     # um executável só (bin/python3), e não três cópias do mesmo binário de 19 MB
@@ -258,9 +261,10 @@ def verificar_sem_caminho_pessoal(runtime: Path, backend: Path, avisos_md: Path)
 
 
 def ambiente_limpo(pasta_ombro: Path) -> dict:
-    """Como um Mac sem Homebrew nem Python: PATH mínimo, sem PYTHON*, sem DYLD_*."""
+    """Como um Mac sem Homebrew nem Python: PATH mínimo, sem PYTHON*, sem DYLD_*. O build não procura nem abre telas
+    USB (OMBRO_SEM_USB): conferir o pacote não mexe no que está plugado na máquina de quem o monta."""
     return {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": os.environ["HOME"], "OMBRO_SCREEN_DIR": str(pasta_ombro),
-            "LANG": "en_US.UTF-8"}
+            "LANG": "en_US.UTF-8", "OMBRO_SEM_USB": "1"}
 
 
 def porta_livre() -> int:
@@ -284,6 +288,7 @@ def verificar_execucao(runtime: Path, backend: Path) -> None:
         env = ambiente_limpo(Path(tmp))
         r = subprocess.run(
             [py, "-I", "-c", "import PIL.Image, psutil, numpy, serial, usb.core, libusb_package, mascotinhos, sqlite3, ssl, sys; "
+                             "from Crypto.Cipher import DES; "
                              "print(sys.version.split()[0], PIL.__version__, numpy.__version__, psutil.__version__, "
                              "mascotinhos.__version__)"],
             env=env, capture_output=True, text=True)
@@ -299,6 +304,22 @@ def verificar_execucao(runtime: Path, backend: Path) -> None:
         if r.returncode or not linhas or linhas[0] != "libusb ok" or str(runtime) not in linhas[-1]:
             falha(f"a libusb embarcada não foi usada: {r.stdout.strip()} {r.stderr.strip()}")
         print(f"    libusb: a embarcada ({Path(linhas[-1]).relative_to(runtime)})")
+        # o PyCryptodome embarcado: a extensão nativa do DES, de dentro do runtime, num vetor público (FIPS 81), e o
+        # pacote da TURZX 5,2" montado por ele. Nada procura nem abre um aparelho USB (OMBRO_SEM_USB)
+        r = subprocess.run(
+            [py, "-E", "-s", "-B", "-c",
+             "import pathlib, Crypto, tur_usb; from Crypto.Cipher import DES; "
+             "so = list(pathlib.Path(Crypto.__file__).parent.glob('Cipher/_raw_des.*so')); assert len(so) == 1, so; "
+             "c = DES.new(bytes.fromhex('0123456789abcdef'), DES.MODE_CBC, iv=bytes.fromhex('1234567890abcdef')); "
+             "assert c.encrypt(b'Now is the time for all ').hex() == 'e5c7cdde872bf27c43e934008c389c0f683788499a7c05f6'; "
+             "assert tur_usb.pacote(10, b'', 0x01020304)[:8].hex() == 'ccffa6fb53021074'; "
+             "assert tur_usb.problema() is None and tur_usb.procurar() == []; "
+             "print(Crypto.__version__); print(so[0])"],
+            env={**env, "OMBRO_SEM_USB": "1"}, cwd=backend, capture_output=True, text=True)
+        linhas = r.stdout.strip().splitlines()
+        if r.returncode or len(linhas) != 2 or str(runtime) not in linhas[1]:
+            falha(f"o PyCryptodome embarcado não funcionou: {r.stdout.strip()} {r.stderr.strip()}")
+        print(f"    PyCryptodome {linhas[0]}: DES nativo do runtime, vetor público e pacote da TURZX conferidos")
         r = subprocess.run([py, "-E", "-s", "-B", str(backend / "ombro"), "--version"], env=env, capture_output=True, text=True)
         if r.returncode:
             falha(f"a CLI não rodou: {r.stderr}")
@@ -530,7 +551,9 @@ def avisos(runtime: Path, destino: Path) -> None:
         faltam = [a for a in AVISOS_EXIGIDOS.get(nome.lower(), ()) if not (pasta / a).is_file()]
         if faltam:
             falha(f"{nome} {versao} sem os avisos {', '.join(faltam)}")
-        extra = {"numpy": "inclui OpenBLAS, libgfortran e libgcc_s (GPL-3.0 com a exceção de runtime do GCC) e "
+        extra = {"pycryptodome": "usado só para o DES do formato de pacote da TURZX 5,2\"; partes em BSD-2-Clause e "
+                                 "partes em domínio público (LICENSE.rst)",
+                 "numpy": "inclui OpenBLAS, libgfortran e libgcc_s (GPL-3.0 com a exceção de runtime do GCC) e "
                           "libquadmath (LGPL-2.1, texto em LGPL-2.1.txt)",
                  "pillow": "inclui as bibliotecas de imagem que o Pillow embute (FreeType, libjpeg, libpng, libtiff, "
                            "libwebp, HarfBuzz…), com os avisos no mesmo arquivo",

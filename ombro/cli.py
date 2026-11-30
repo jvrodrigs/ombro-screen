@@ -238,8 +238,14 @@ def cmd_display(args) -> int:
     def texto():
         itens = [("Tipo", d.get("kind")), ("Conexão", d.get("connection"))]
         if d.get("kind") == "usb":
-            itens += [("Revisão", d.get("revision")), ("Transporte", d.get("transport")), ("Porta", d.get("port")),
-                      ("Brilho", f"{d['brightness']} %" if d.get("brightness") is not None else "-"),
+            if "model" in d:  # a tela escolhida (um ombrod de antes não manda)
+                itens += [("Modelo", d.get("model") or "nenhuma tela detectada"), ("Identificação", d.get("device") or "-"),
+                          ("Resolução", f"{d['width']}x{d['height']}" if d.get("width") else "-")]
+            sem_brilho = (d.get("capabilities") or {}).get("brightness") is False
+            itens += [("Revisão", d.get("revision") or "-"), ("Transporte", d.get("transport") or "-"),
+                      ("Porta", d.get("port") or "-"),
+                      ("Brilho", "sem ajuste nesta tela" if sem_brilho
+                       else f"{d['brightness']} %" if d.get("brightness") is not None else "-"),
                       ("Orientação", d.get("orientation")), ("Conectada desde", d.get("connected_since") or "-")]
         elif d.get("kind") == "simulator":
             itens += [("Endereço", d.get("url") or "-"), ("Orientação", d.get("orientation") or "-")]
@@ -247,6 +253,8 @@ def cmd_display(args) -> int:
                   ("Último quadro", ha_quanto(d.get("last_frame_at")) + (" atrás" if d.get("last_frame_at") else ""))]
         if d.get("last_error"):
             itens.append(("Último erro", d["last_error"]))
+        if d.get("warning"):
+            itens.append(("Aviso", d["warning"]))
         return pares("Tela", itens)
 
     _saida(args, d, texto)

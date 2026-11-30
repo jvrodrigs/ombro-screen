@@ -22,6 +22,7 @@ import webbrowser
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
+from time import perf_counter
 from typing import Callable, Optional
 
 import psutil
@@ -37,6 +38,7 @@ from core.models import Activity, Attention, SnapshotStatus
 from core.monitor import Monitor
 from core.resumo import resumir_provider
 from core.selecao import Fins, SeletorDeVista, fonte_confirma, resumo_do_conjunto
+from geometria import Geometria
 from layout_minimal_v2 import desenhar_minimal
 from layout_multiagente import desenhar_multiagente
 from layout_ombro import desenhar_ombro
@@ -49,7 +51,9 @@ from providers.cursor import CursorProvider
 from providers.demo import codex_demo, cursor_demo, opencode_demo
 from providers.opencode import OpenCodeProvider
 from render import desenhar
+from telas import BrilhoNaoSuportado
 
+from . import medicao
 from .animacoes import Animacoes, Atividade, ler_aplicado
 from .movimento import MovimentoReduzido
 
@@ -66,7 +70,7 @@ DO_CLAUDE = ("alerta", "reset")  # estados que vêm dos limites do Claude: na vi
 MOTIVOS_IPC = {"configurada": "configured", "urgencia": "urgent", "rotacao": "rotation"}
 ORIGENS = {"manual": "manual", "automatico": "automatic", "rotacao": "rotation"}
 AVISOS_IPC = {"fora_da_selecao": "outside_selection", "sem_elegivel": "no_eligible"}
-ANIMADOS = ("auto", "ombro", "minimal-v2", "multiagente")  # os layouts com o mascote (sempre 480x320)
+ANIMADOS = ("auto", "ombro", "minimal-v2", "multiagente")  # os layouts com o mascote (sempre deitados)
 SEM_TELA_S = 1.0  # com a tela USB fora, um quadro por segundo: a prévia do app segue viva sem gastar à toa
 # o que muda a tela de quem olha (a orientação do quadro ou da tela física)
 DA_ORIENTACAO = ("layout", "paisagem", "girar")
@@ -390,15 +394,30 @@ class Aplicacao:
         return {"visao": quadro_agente(self.visao_do_agente, datetime.now())}
 
     # ---------- desenho ----------
+    def geometria(self) -> Geometria:
+        """A resolução do quadro: a da tela escolhida agora (telas.py), ou a de sempre."""
+        paisagem = self.cfg.paisagem_efetiva
+        tamanho = getattr(self.saida, "tamanho_do_quadro", None)
+        if tamanho is not None:
+            return Geometria(*tamanho(paisagem))
+        return Geometria(480, 320) if paisagem else Geometria(320, 480)
+
+    def _na_geometria(self) -> dict:
+        """O argumento a mais dos desenhos numa tela maior que a de sempre; senão nada."""
+        g = self.geometria()
+        return {"geometria": g} if g.k != 1 else {}
+
     def desenhar_animado(self, h, uso, agora_mono):
         if self.multi:
             e = self.efetivo
             return desenhar_multiagente(h, e.resumo, self.mascote, datetime.now(), agora_mono, e.vista, e.foco,
-                                        aviso=e.aviso)
+                                        aviso=e.aviso, **self._na_geometria())
         if self.cfg.layout == "minimal-v2":
             return desenhar_minimal(h, uso, self.mascote, datetime.now(), agora_mono,
-                                    agente=self.agente_efetivo or "agentes", **self._extra_do_agente())
-        return desenhar_ombro(h, uso, self.mascote, datetime.now(), agora_mono, **self._extra_do_agente())
+                                    agente=self.agente_efetivo or "agentes", **self._extra_do_agente(),
+                                    **self._na_geometria())
+        return desenhar_ombro(h, uso, self.mascote, datetime.now(), agora_mono, **self._extra_do_agente(),
+                              **self._na_geometria())
 
     def sincronizar_movimento(self) -> None:
         """Atualiza o "reduzir movimento" do mascote (a leitura do macOS, guardada por alguns segundos: nada de consulta
@@ -421,7 +440,8 @@ class Aplicacao:
                 return self.desenhar_animado(h, uso, agora_mono)
             self.multi_publicado = None
             self.trocar_pacote_se_seguro(agora_mono)  # sem o mascote na tela, os do app ainda trocam
-            return desenhar(h, uso, paisagem_=self.cfg.paisagem_efetiva, **self._extra_do_agente())
+            return desenhar(h, uso, paisagem_=self.cfg.paisagem_efetiva, **self._extra_do_agente(),
+                            **self._na_geometria())
         except Exception:
             # Um erro no desenho é bug, não falha recuperável: registra com o contexto e fecha.
             log_render.critical("falha ao desenhar o quadro (layout %s, cloud %s); o Ombro vai fechar",
@@ -454,9 +474,17 @@ class Aplicacao:
             transporte, aviso = escolher_transporte(cfg.transporte, cfg.revisao)
             if aviso:
                 log_usb.warning(aviso)
-            self.saida = TelaUSB(cfg.revisao, cfg.porta, cfg.brilho, cfg.lib, paisagem=cfg.paisagem_efetiva,
-                                 girar=cfg.girar, transporte=transporte)
-            log.info("mandando para a tela (%s). Ctrl+C para sair.", "USB direto" if transporte == "usb" else "porta serial")
+            if cfg.transporte == "serial":  # a porta serial pedida às claras: só a tela de sempre, sem escolha
+                self.saida = TelaUSB(cfg.revisao, cfg.porta, cfg.brilho, cfg.lib, paisagem=cfg.paisagem_efetiva,
+                                     girar=cfg.girar, transporte=transporte)
+                log.info("mandando para a tela (porta serial). Ctrl+C para sair.")
+            else:
+                import telas
+
+                self.saida = telas.montar(brilho=cfg.brilho, paisagem=cfg.paisagem_efetiva, girar=cfg.girar,
+                                          revisao=cfg.revisao, porta=cfg.porta, transporte=transporte, lib=cfg.lib)
+                self.saida.atualizar()
+                log.info("telas USB: a TURZX 5,2\" tem prioridade; senão, a revisão %s. Ctrl+C para sair.", cfg.revisao)
         else:
             from saida import Simulador
 
@@ -473,16 +501,35 @@ class Aplicacao:
         estat = Estatisticas(self.saida, time.monotonic())
         if hasattr(self.saida, "interromper"):  # a tela USB para de mandar um quadro quando chega um pedido
             self.saida.interromper = lambda: not self._pedidos.empty()
+        diag = medicao.do_ambiente(time.monotonic())  # None, a não ser numa sessão de diagnóstico
+        if diag is not None:
+            log.info("diagnóstico de tempos ligado (%s): um resumo a cada %.0f s", medicao.VARIAVEL, medicao.JANELA_S)
+            if hasattr(self.saida, "medir"):
+                self.saida.medir = diag.medir
+        volta_anterior = None  # o começo da volta anterior com a tela pronta
         self._atendendo = True
         try:
             while not parar():
                 inicio = time.monotonic()
+                volta = perf_counter() if diag else 0.0
                 intervalo = self.cfg.intervalo_efetivo  # lido a cada volta: o layout (e o intervalo) mudam ao vivo
+                # a tela é escolhida antes do desenho: o quadro (e a prévia) já saem na resolução dela
+                atualizar = getattr(self.saida, "atualizar", None)
+                if atualizar is not None and atualizar():
+                    self._redesenhar = True
                 pronta = self.saida.pronta()
+                if diag:
+                    if not pronta:
+                        diag.medir("voltas_sem_tela")
+                    elif volta_anterior is not None:
+                        diag.medir("ciclo_ms", (volta - volta_anterior) * 1000)
+                    volta_anterior = volta if pronta else None
                 # tela USB fora e ainda não é hora de tentar de novo: nada a mandar. O quadro ainda é desenhado de
                 # vez em quando (e logo depois de uma mudança de preferência), para a prévia não parar no passado
                 if not pronta and not self._redesenhar and inicio - self._ultimo_desenho < SEM_TELA_S:
                     estat.contar(inicio, None)
+                    if diag:
+                        diag.publicar_se_hora(time.monotonic())
                     self.esperar(max(0.05, intervalo), parar)
                     continue
                 self._redesenhar = False
@@ -494,16 +541,27 @@ class Aplicacao:
                     if self.ao_coletar is not None:
                         self.ao_coletar()
                 self.ultimo_hw = self.ler_hw()  # o ombrod publica CPU e RAM a partir desta leitura
+                antes_do_desenho = perf_counter() if diag else 0.0
                 img = self.quadro(self.ultimo_hw, self._uso, inicio)
+                if diag and pronta:
+                    diag.medir("desenho_ms", (perf_counter() - antes_do_desenho) * 1000)
                 if pronta:
                     self.saida.mostrar(img)
                 self.ultimo_quadro, self.ultimo_quadro_em = img, datetime.now()
                 self._ultimo_desenho = inicio
                 self.quadros += 1
                 estat.contar(time.monotonic(), (time.monotonic() - inicio) * 1000)
+                if diag:
+                    if pronta:
+                        diag.medir("trabalho_ms", (perf_counter() - volta) * 1000)
+                    diag.publicar_se_hora(time.monotonic())  # antes da espera, que desconta o tempo gasto
                 self.esperar(max(0.05, intervalo - (time.monotonic() - inicio)), parar)
         finally:
             self._atendendo = False
+            if diag is not None:
+                diag.publicar(time.monotonic())  # o que sobrou da última janela
+                if hasattr(self.saida, "medir"):
+                    self.saida.medir = None
 
     def esperar(self, segundos: float, parar: Callable[[], bool] = lambda: False) -> None:
         """Dorme até `segundos`, atendendo os pedidos que chegarem nesse meio tempo."""
@@ -556,7 +614,11 @@ class Aplicacao:
         nos agentes, nas sessões ou no banco. Voltar atrás é chamar de novo com a configuração de antes.
 
         Devolve as chaves cujo efeito na tela física ficou para quando ela reconectar (a tela USB está fora): a
-        configuração já vale, o desenho e a prévia já mudaram, e a tela recebe brilho e orientação ao voltar."""
+        configuração já vale, o desenho e a prévia já mudaram, e a tela recebe brilho e orientação ao voltar.
+
+        Um brilho novo numa tela sem esse controle levanta BrilhoNaoSuportado, sem mudar nada."""
+        if novo.brilho != self.cfg.brilho and not self.aceita_brilho():
+            raise BrilhoNaoSuportado()
         antes, self.cfg = self.cfg, novo
         adiadas = []
         if novo.brilho != antes.brilho:
@@ -607,8 +669,16 @@ class Aplicacao:
         self._redesenhar = True
         return adiadas
 
+    def aceita_brilho(self) -> bool:
+        """Falso só numa tela USB escolhida que não tem o controle (telas.py)."""
+        aceita = getattr(self.saida, "aceita_brilho", None)
+        return aceita is None or aceita()
+
     def definir_brilho(self, valor: int) -> bool:
-        """Muda o brilho. Verdadeiro se chegou a uma tela de verdade agora (no simulador, não há brilho)."""
+        """Muda o brilho. Verdadeiro se chegou a uma tela de verdade agora (no simulador, não há brilho). Numa tela
+        sem o controle, levanta BrilhoNaoSuportado, mesmo com o valor que já está em uso."""
+        if not self.aceita_brilho():
+            raise BrilhoNaoSuportado()
         adiadas = self.aplicar_cfg(replace(self.cfg, brilho=valor))
         return hasattr(self.saida, "definir_brilho") and "brilho" not in adiadas
 

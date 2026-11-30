@@ -14,6 +14,7 @@ SetBrightness, SetOrientation, DisplayPILImage, closeSerial, auto_detect_com_por
 """
 from __future__ import annotations
 
+import os
 import time
 from enum import IntEnum
 from pathlib import Path
@@ -115,6 +116,8 @@ class LcdRevAUsb:
     # ---------- acesso ao USB (isolado para os testes) ----------
     @staticmethod
     def _encontrar():
+        if os.environ.get("OMBRO_SEM_USB"):  # a trava dos testes (a mesma da tur_usb.py)
+            return None
         import usb.core
 
         return usb.core.find(idVendor=VID, idProduct=PID, backend=_backend())

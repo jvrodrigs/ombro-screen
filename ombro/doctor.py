@@ -504,6 +504,27 @@ def _coletas(pid: str, nome: str, p: dict) -> List[Verificacao]:
     return v
 
 
+def _tela_usb(d: dict, conexao) -> str:
+    """O que o display.status diz de uma tela USB; um ombrod de antes não manda o modelo nem as capacidades."""
+    partes = [str(conexao)]
+    if d.get("model"):
+        partes.append(d["model"] + (f" ({d['device']})" if d.get("device") else ""))
+    if d.get("revision") and not d.get("model"):
+        partes.append(f"revisão {d['revision']}")
+    if d.get("transport"):
+        partes.append(str(d["transport"]))
+    if d.get("model") and d.get("width"):
+        partes.append(f"{d['width']}x{d['height']}")
+    if (d.get("capabilities") or {}).get("brightness") is False:
+        partes.append("sem ajuste de brilho nesta tela")
+    msg = ", ".join(partes)
+    if d.get("last_error"):
+        msg += f"; último erro: {d['last_error']}"
+    if d.get("warning"):
+        msg += f"; {d['warning']}"
+    return msg
+
+
 def tela(amb: Ambiente, daemon: Optional[dict]) -> List[Verificacao]:
     v = []
     if amb.plataforma == "darwin":
@@ -516,6 +537,16 @@ def tela(amb: Ambiente, daemon: Optional[dict]) -> List[Verificacao]:
         v.append(Verificacao("display.driver", "display", WARN if falta else PASS, "Envio direto pelo USB",
                              f"indisponível: {falta}" if falta else "pyusb e libusb prontos (revisão A)",
                              "brew install libusb; python3 -m pip install pyusb" if falta else None))
+        try:
+            import tur_usb
+
+            falta = tur_usb.problema()
+        except Exception as e:  # noqa: BLE001
+            falta = str(e)
+        v.append(Verificacao("display.driver_tur", "display", WARN if falta else PASS, 'Driver da TURZX 5,2"',
+                             f"indisponível: {falta}" if falta else "pyusb, libusb e PyCryptodome prontos (não testado "
+                             "numa tela física)",
+                             "brew install libusb; python3 -m pip install pyusb pycryptodome" if falta else None))
     else:
         v.append(Verificacao("display.driver", "display", SKIP, "Envio direto pelo USB", "só no macOS"))
     if daemon is not None:
@@ -529,19 +560,29 @@ def tela(amb: Ambiente, daemon: Optional[dict]) -> List[Verificacao]:
             if tipo == "simulator" and conexao == "connected":
                 msg = "o ombrod está usando o simulador (sem --usb)"
             elif tipo == "usb":
-                msg = f"{conexao}, revisão {d.get('revision')}, {d.get('transport')}" + (
-                    f"; último erro: {d['last_error']}" if d.get("last_error") else "")
+                msg = _tela_usb(d, conexao)
             else:
                 msg = f"{tipo}: {conexao}" + (f" ({d['last_error']})" if d.get("last_error") else "")
             acao = None if st == PASS else ("confira o cabo; o ombrod tenta reconectar a cada 3 s" if conexao == "disconnected"
                                             else "python3 -m ombro display; veja o log do ombrod")
             v.append(Verificacao("display.connection", "display", st, "Tela", msg, acao,
-                                 {k: d.get(k) for k in ("kind", "connection", "revision", "transport", "brightness",
-                                                        "orientation", "layout", "last_frame_at", "last_error")}))
+                                 {k: d.get(k) for k in ("kind", "connection", "device", "model", "width", "height",
+                                                        "capabilities", "revision", "transport", "brightness",
+                                                        "orientation", "layout", "last_frame_at", "last_error",
+                                                        "warning")}))
             return v
     # sem ombrod: procura o dispositivo sem abri-lo (outro processo pode estar com ele)
     achou = None
     if amb.plataforma == "darwin":
+        try:
+            import tur_usb
+
+            if any(tur_usb.problema_nos_descritores(d) is None for d in tur_usb.procurar()):
+                v.append(Verificacao("display.connection", "display", PASS, "Tela",
+                                     f"{tur_usb.MODELO} ({tur_usb.ID}) detectada no USB (nada foi enviado a ela)"))
+                return v
+        except Exception:  # noqa: BLE001
+            pass
         try:
             import usb_direto
 

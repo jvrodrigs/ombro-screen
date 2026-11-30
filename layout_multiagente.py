@@ -27,11 +27,12 @@ from PIL import Image, ImageDraw
 import layout_minimal_v2 as v2
 from coletores.claude import Janela
 from coletores.hardware import Hardware
+from geometria import PADRAO, Geometria, pincel
 from core.models import Activity, AgentSession, Attention
 from core.resumo import ResumoGlobal, ResumoProvider
 from core.selecao import utilizavel
 from layout_ombro import _desde, _reseta
-from layout_minimal_v2 import CLOUD_H, CLOUD_W, CLOUD_X, CLOUD_Y, X0, X1, Tema, _texto
+from layout_minimal_v2 import X0, X1, Tema, _texto
 from mascote import Mascote
 from render import aviso_uso, tokens
 
@@ -131,12 +132,12 @@ class Bloco:
     dados: tuple
 
 
-def _cabecalho(titulo: str, sub: str, direita: str, cor: tuple, forma: str) -> list:
+def _cabecalho(titulo: str, sub: str, direita: str, cor: tuple, forma: str, e: int = 0) -> list:
     w = v2.fonte("Bold", 13).getlength(titulo)
     itens = [Texto(X0, v2.CAB_Y, titulo, 13, Tema.TEXTO, "Bold"), Texto(X0 + w + 8, v2.CAB_Y, sub, 13, Tema.TERCIARIO)]
     largura = v2.fonte("Bold", 11).getlength(direita)
-    itens += [Texto(X1, v2.CAB_Y, direita, 11, cor, "Bold", "rm"), Marcador(forma, X1 - largura - 9, v2.CAB_Y, cor),
-              Linha(X0, v2.CAB_DIV, X1, v2.CAB_DIV)]
+    itens += [Texto(X1 + e, v2.CAB_Y, direita, 11, cor, "Bold", "rm"),
+              Marcador(forma, X1 + e - largura - 9, v2.CAB_Y, cor), Linha(X0, v2.CAB_DIV, X1 + e, v2.CAB_DIV)]
     return itens
 
 
@@ -204,8 +205,8 @@ def _linhas_atividade(resumo: ResumoGlobal, agora: datetime, excluir=None, n: in
     return linhas
 
 
-def _rodape(resumo: ResumoGlobal, agora: datetime) -> list:
-    itens = [Linha(X0, v2.ROD_DIV, X1, v2.ROD_DIV)]
+def _rodape(resumo: ResumoGlobal, agora: datetime, e: int = 0) -> list:
+    itens = [Linha(X0, v2.ROD_DIV, X1 + e, v2.ROD_DIV)]
     urg = resumo.mais_urgente
     if urg is not None:
         motivo = MOTIVOS[urg.motivo]
@@ -221,15 +222,16 @@ def _rodape(resumo: ResumoGlobal, agora: datetime) -> list:
         msg, cor, forma = "Nenhum agente aguardando", Tema.SECUNDARIO, "check"
     else:
         msg, cor, forma = "Nenhum agente ativo", Tema.TERCIARIO, "anel"
-    msg = _cortar(msg, 62)
     passo = v2.fonte("Regular", 11).getlength("M")
-    x = (LARGURA - (len(msg) + 2) * passo) / 2
+    msg = _cortar(msg, 62 + int(e / passo))
+    x = (LARGURA + e - (len(msg) + 2) * passo) / 2
     itens += [Marcador(forma, x + passo / 2, v2.ROD_Y, cor if forma != "check" else Tema.VERDE),
               Texto(x + 2 * passo, v2.ROD_Y, msg, 11, cor, "Medium" if urg else "Regular")]
     return itens
 
 
-def _sistema_e_atividade(resumo: ResumoGlobal, h_texto: str, agora: datetime, excluir=None, titulo="ATIVIDADE") -> list:
+def _sistema_e_atividade(resumo: ResumoGlobal, h_texto: str, agora: datetime, excluir=None, titulo="ATIVIDADE",
+                         e: int = 0) -> list:
     itens = [Bloco("sistema", (h_texto,))]
     linhas = _linhas_atividade(resumo, agora, excluir)
     itens.append(Texto(X0, 256, titulo, 11, Tema.SECUNDARIO, "Medium"))
@@ -240,11 +242,12 @@ def _sistema_e_atividade(resumo: ResumoGlobal, h_texto: str, agora: datetime, ex
     for i, (prov, proj, rotulo, cor, desde) in enumerate(linhas):
         y = 256 + 18 * i
         itens += [Texto(COL_ESTADO - 8, y, prov, 10, Tema.SECUNDARIO, "Bold"), Texto(projeto_x, y, proj, 10, Tema.TEXTO),
-                  Texto(COL_ESTADO + 152, y, rotulo, 10, cor, "Medium"), Texto(X1, y, desde, 10, Tema.TERCIARIO, ancora="rm")]
+                  Texto(COL_ESTADO + 152 + e // 2, y, rotulo, 10, cor, "Medium"),
+                  Texto(X1 + e, y, desde, 10, Tema.TERCIARIO, ancora="rm")]
     return itens
 
 
-def _plano_overview(resumo: ResumoGlobal, h_texto: str, agora: datetime) -> list:
+def _plano_overview(resumo: ResumoGlobal, h_texto: str, agora: datetime, e: int = 0) -> list:
     ativos = resumo.providers_ativos
     if resumo.mais_urgente is not None:
         (direita, cor), forma = _urgencia(resumo), "triangulo"
@@ -252,7 +255,7 @@ def _plano_overview(resumo: ResumoGlobal, h_texto: str, agora: datetime) -> list
         direita, cor, forma = _plural(ativos, "AGENTE ATIVO", "AGENTES ATIVOS"), Tema.VERDE if resumo.trabalhando else Tema.SECUNDARIO, "cheio"
     else:
         direita, cor, forma = "NENHUM ATIVO", Tema.TERCIARIO, "anel"
-    itens = _cabecalho("OMBRO", "~ agentes", direita, cor, forma)
+    itens = _cabecalho("OMBRO", "~ agentes", direita, cor, forma, e)
     # num conjunto que você escolheu, cada um tem a sua linha; sem escolha, quem não está instalado não aparece
     visiveis = [p for p in resumo.providers if resumo.escolhido or p.estado != "nao_instalado"][:4]
     if not visiveis:
@@ -263,24 +266,25 @@ def _plano_overview(resumo: ResumoGlobal, h_texto: str, agora: datetime) -> list
         rotulo, cor_p, forma_p = ROTULOS[p.estado]
         itens += [Texto(X0, y0 + nome_y, p.provider_id.upper(), 13, Tema.TEXTO, "Bold"),
                   Marcador(forma_p, COL_ESTADO - 8, y0 + nome_y, cor_p), Texto(COL_ESTADO, y0 + nome_y, rotulo, 11, cor_p, "Medium"),
-                  Texto(COL_ESTADO, y0 + detalhe_y, _cortar(_detalhe(p, agora), DETALHE_MAX), 10, Tema.TERCIARIO)]
+                  Texto(COL_ESTADO, y0 + detalhe_y, _cortar(_detalhe(p, agora), DETALHE_MAX + e // 6), 10,
+                        Tema.TERCIARIO)]
         if p.sessoes or p.desconectadas:
             quantas = (_plural(p.sessoes, "sessão", "sessões") if p.sessoes
                        else _plural(p.desconectadas, "conhecida", "conhecidas"))
-            itens.append(Texto(COL_DIREITA, y0 + nome_y, quantas, 11, Tema.SECUNDARIO, ancora="rm"))
+            itens.append(Texto(COL_DIREITA + e, y0 + nome_y, quantas, 11, Tema.SECUNDARIO, ancora="rm"))
         if i < len(visiveis) - 1:
-            itens.append(Linha(X0, y0 + divisoria_y, 334, y0 + divisoria_y))
+            itens.append(Linha(X0, y0 + divisoria_y, 334 + e, y0 + divisoria_y))
     resumo_txt = (f"{_plural(resumo.total_sessoes, 'sessão', 'sessões')} · {resumo.trabalhando} trabalhando · "
                   f"{resumo.aguardando} aguardando") if resumo.total_sessoes else ""
     if resumo_txt:
         itens.append(Texto(X0, 166, resumo_txt, 10, Tema.TERCIARIO))
-    return itens + _sistema_e_atividade(resumo, h_texto, agora) + _rodape(resumo, agora)
+    return itens + _sistema_e_atividade(resumo, h_texto, agora, e=e) + _rodape(resumo, agora, e)
 
 
-def _plano_focus(resumo: ResumoGlobal, pid: str, h_texto: str, agora: datetime) -> list:
+def _plano_focus(resumo: ResumoGlobal, pid: str, h_texto: str, agora: datetime, e: int = 0) -> list:
     p = resumo.provider(pid)
     rotulo, cor, forma = ROTULOS[p.estado]
-    itens = _cabecalho(f"{pid.upper()}@OMBRO", "~ foco", rotulo.upper(), cor, forma)
+    itens = _cabecalho(f"{pid.upper()}@OMBRO", "~ foco", rotulo.upper(), cor, forma, e)
     snap = p.snapshot
     tem_quota = snap is not None and snap.quotas is not None and any(w.window_id in ("5h", "7d") for w in snap.quotas.windows)
     tem_uso = snap is not None and snap.usage is not None
@@ -308,8 +312,10 @@ def _plano_focus(resumo: ResumoGlobal, pid: str, h_texto: str, agora: datetime) 
         for i, s in enumerate(sessoes[:4]):
             y = 70 + 24 * i
             rot, cor_s = estado_sessao(s)
-            itens += [Texto(X0, y, _cortar(s.project or "sessão", 15), 12, Tema.TEXTO, "Bold"), Texto(140, y, rot, 11, cor_s, "Medium"),
-                      Texto(COL_DIREITA, y, _desde(s.status_since, agora) if s.status_since else "", 10, Tema.TERCIARIO, ancora="rm")]
+            itens += [Texto(X0, y, _cortar(s.project or "sessão", 15 + e // 14), 12, Tema.TEXTO, "Bold"),
+                      Texto(140 + e // 2, y, rot, 11, cor_s, "Medium"),
+                      Texto(COL_DIREITA + e, y, _desde(s.status_since, agora) if s.status_since else "", 10, Tema.TERCIARIO,
+                            ancora="rm")]
         if len(sessoes) > 4:
             itens.append(Texto(X0, 166, f"+{len(sessoes) - 4} sessões", 10, Tema.TERCIARIO))
     itens.append(Bloco("sistema", (h_texto,)))
@@ -319,56 +325,58 @@ def _plano_focus(resumo: ResumoGlobal, pid: str, h_texto: str, agora: datetime) 
         nao_tem = [n for n, c in (("tokens", p.snapshot and p.snapshot.usage), ("limites de uso", p.snapshot and p.snapshot.quotas)) if not c]
         itens.append(Texto(X0, 256, "MÉTRICAS", 11, Tema.SECUNDARIO, "Medium"))
         itens.append(Texto(COL_ESTADO - 8, 256, f"{' e '.join(nao_tem)}: o {p.nome} não informa" if nao_tem else "", 10, Tema.TERCIARIO))
-    return itens + _rodape(resumo, agora)
+    return itens + _rodape(resumo, agora, e)
 
 
-def _plano_attention(resumo: ResumoGlobal, h_texto: str, agora: datetime) -> list:
+def _plano_attention(resumo: ResumoGlobal, h_texto: str, agora: datetime, e: int = 0) -> list:
     urg = resumo.mais_urgente
     precisam = resumo.aguardando + resumo.erros
     direita, cor = _urgencia(resumo)
-    itens = _cabecalho("OMBRO", "~ atenção", direita, cor, "triangulo")
+    itens = _cabecalho("OMBRO", "~ atenção", direita, cor, "triangulo", e)
     itens += [Texto(X0, 56, urg.nome.upper(), 15, cor, "Bold"), Texto(X0, 82, MOTIVOS[urg.motivo], 13, Tema.TEXTO, "Bold")]
     excluir = None
     if urg.sessao is not None:
         excluir = (urg.provider_id, urg.sessao.session_id)
-        itens.append(Texto(X0, 106, _cortar(urg.sessao.project or "sessão", 30), 12, Tema.SECUNDARIO))
+        itens.append(Texto(X0, 106, _cortar(urg.sessao.project or "sessão", 30 + e // 7), 12, Tema.SECUNDARIO))
         if urg.sessao.status_since:
             itens.append(Texto(X0, 126, _desde(urg.sessao.status_since, agora), 11, Tema.TERCIARIO))
     outras = precisam - (1 if urg.sessao is not None else 0)
     if outras > 0:
         itens.append(Texto(X0, 152, f"+{_plural(outras, 'outra sessão precisa', 'outras sessões precisam')} de você", 10, Tema.TERCIARIO))
     rodape = f"{resumo.trabalhando} trabalhando · {precisam} aguardando · {_plural(resumo.providers_ativos, 'agente', 'agentes')}"
-    return (itens + _sistema_e_atividade(resumo, h_texto, agora, excluir, "OUTRAS") +
-            [Linha(X0, v2.ROD_DIV, X1, v2.ROD_DIV), Texto(LARGURA / 2, v2.ROD_Y, rodape, 11, Tema.SECUNDARIO, ancora="mm")])
+    return (itens + _sistema_e_atividade(resumo, h_texto, agora, excluir, "OUTRAS", e) +
+            [Linha(X0, v2.ROD_DIV, X1 + e, v2.ROD_DIV),
+             Texto((LARGURA + e) / 2, v2.ROD_Y, rodape, 11, Tema.SECUNDARIO, ancora="mm")])
 
 
-def _plano_vazio(resumo: ResumoGlobal, sub: str, direita: str, linhas: tuple, h_texto: str, agora: datetime) -> list:
+def _plano_vazio(resumo: ResumoGlobal, sub: str, direita: str, linhas: tuple, h_texto: str, agora: datetime,
+                 e: int = 0) -> list:
     """Uma visão sem o que destacar: diz o porquê, com a atividade dos visíveis embaixo."""
-    itens = _cabecalho("OMBRO", sub, direita, Tema.TERCIARIO, "anel")
+    itens = _cabecalho("OMBRO", sub, direita, Tema.TERCIARIO, "anel", e)
     itens.append(Texto(X0, 70, linhas[0], 12, Tema.SECUNDARIO, "Medium"))
     itens += [Texto(X0, 94 + 18 * i, x, 11, Tema.TERCIARIO) for i, x in enumerate(linhas[1:])]
-    return itens + _sistema_e_atividade(resumo, h_texto, agora) + _rodape(resumo, agora)
+    return itens + _sistema_e_atividade(resumo, h_texto, agora, e=e) + _rodape(resumo, agora, e)
 
 
 def plano(resumo: ResumoGlobal, vista: str, foco: Optional[str], h: Hardware, agora: datetime,
-          aviso: Optional[str] = None) -> tuple:
+          aviso: Optional[str] = None, extra: int = 0) -> tuple:
     h_texto = v2.texto_sistema(h)
     if vista == "attention":
         if resumo.mais_urgente is not None:
-            return tuple(_plano_attention(resumo, h_texto, agora))
+            return tuple(_plano_attention(resumo, h_texto, agora, extra))
         return tuple(_plano_vazio(resumo, "~ atenção", "SEM URGÊNCIA", ("Nenhum pedido de atenção confirmado",),
-                                  h_texto, agora))
+                                  h_texto, agora, extra))
     if vista == "focus":
         if foco and resumo.provider(foco) is not None:
-            return tuple(_plano_focus(resumo, foco, h_texto, agora))
+            return tuple(_plano_focus(resumo, foco, h_texto, agora, extra))
         if foco or aviso == "fora_da_selecao":
             nome = NOMES.get(foco, foco or "O agente em foco")
             return tuple(_plano_vazio(resumo, "~ foco", "FORA DA SELEÇÃO",
                                       (f"{nome} não está entre os agentes visíveis", "mude o foco na página Aparência"),
-                                      h_texto, agora))
+                                      h_texto, agora, extra))
         return tuple(_plano_vazio(resumo, "~ foco", "SEM AGENTE", ("Nenhum agente visível com sessão agora",),
-                                  h_texto, agora))
-    return tuple(_plano_overview(resumo, h_texto, agora))
+                                  h_texto, agora, extra))
+    return tuple(_plano_overview(resumo, h_texto, agora, extra))
 
 
 # ---------- desenho ----------
@@ -386,8 +394,8 @@ def _marcador(d: ImageDraw.ImageDraw, m: Marcador) -> None:
         d.line(((x - 1, y + 3), (x + 4, y - 3.5)), fill=m.cor, width=2)
 
 
-def _desenhar_plano(img: Image.Image, itens: tuple) -> None:
-    d = ImageDraw.Draw(img)
+def _desenhar_plano(img: Image.Image, itens: tuple, g: Geometria = PADRAO) -> None:
+    d = pincel(img, g)
     for it in itens:
         if isinstance(it, Texto):
             _texto(d, it.x, it.y, it.s, it.px, it.cor, it.peso, it.ancora)
@@ -411,17 +419,17 @@ _ultimo: Optional[tuple] = None  # (plano, imagem)
 
 def desenhar_multiagente(h: Hardware, resumo: ResumoGlobal, mascote: Mascote, agora: datetime, agora_mono: float,
                          vista: str = "overview", foco: Optional[str] = None, usar_cache: bool = True,
-                         aviso: Optional[str] = None) -> Image.Image:
+                         aviso: Optional[str] = None, geometria: Geometria = PADRAO) -> Image.Image:
     global _ultimo
-    itens = plano(resumo, vista, foco, h, agora, aviso)
-    if usar_cache and _ultimo is not None and _ultimo[0] == itens:
+    itens = plano(resumo, vista, foco, h, agora, aviso, geometria.extra_x)
+    chave = (itens, geometria)
+    if usar_cache and _ultimo is not None and _ultimo[0] == chave:
         img = _ultimo[1].copy()
     else:
-        img = Image.new("RGB", (LARGURA, ALTURA), Tema.FUNDO)
-        _desenhar_plano(img, itens)
+        img = Image.new("RGB", (geometria.largura, geometria.altura), Tema.FUNDO)
+        _desenhar_plano(img, itens, geometria)
         if usar_cache:
-            _ultimo = (itens, img.copy())
-    v2._hardware(ImageDraw.Draw(img), h)  # CPU e RAM: as mesmas barras e cores do Minimal v2
-    cam = mascote.camada(agora_mono).resize((CLOUD_W, CLOUD_H), Image.LANCZOS)
-    img.paste(cam, (CLOUD_X, CLOUD_Y), cam)
+            _ultimo = (chave, img.copy())
+    v2._hardware(pincel(img, geometria), h)  # CPU e RAM: as mesmas barras e cores do Minimal v2
+    v2.colar_cloud(img, mascote, agora_mono, geometria)
     return img

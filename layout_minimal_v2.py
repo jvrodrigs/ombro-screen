@@ -27,6 +27,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from coletores.claude import Janela, UsoClaude
 from coletores.hardware import Hardware
+from geometria import PADRAO, Geometria, escala, pincel
 from layout_ombro import (NOTA_SEM_CONFIRMACAO, _desde, _grafico_tokens, _reseta, contagem_de_sessoes,
                           sem_atividade_confirmada)
 from mascote import Mascote
@@ -172,9 +173,14 @@ def fonte(peso: str, px: int) -> ImageFont.FreeTypeFont:
 
 
 def _texto(d: ImageDraw.ImageDraw, x, y, s: str, px: int, cor, peso: str = "Regular", ancora: str = "lm") -> float:
-    """Escreve e devolve a largura."""
-    d.text((x, y), s, font=fonte(peso, px), fill=cor, anchor=ancora)
-    return d.textlength(s, font=fonte(peso, px))
+    """Escreve em (x, y) e devolve a largura, tudo em unidades."""
+    k, _ = escala(d)
+    if k == 1:
+        d.text((x, y), s, font=fonte(peso, px), fill=cor, anchor=ancora)
+        return d.textlength(s, font=fonte(peso, px))
+    f = fonte(peso, round(px * k))
+    d.d.text((x * k, y * k), s, font=f, fill=cor, anchor=ancora)
+    return d.d.textlength(s, font=f) / k
 
 
 def _barra(d: ImageDraw.ImageDraw, x, y, w: int, h: int, pct: Optional[float], cor, segmentos: int) -> None:
@@ -244,10 +250,11 @@ def texto_sistema(h: Hardware) -> str:
     return f"{nome_sistema()} • {gb(total, 0)} GB" if total else nome_sistema()
 
 
-def fixo(u: UsoClaude, estado: str, agora: datetime, agente: str, h: Optional[Hardware] = None) -> Fixo:
+def fixo(u: UsoClaude, estado: str, agora: datetime, agente: str, h: Optional[Hardware] = None,
+         extra: int = 0) -> Fixo:
     janelas = tuple((_valido(j.pct), _reseta(j, agora)) if isinstance(j, Janela) else None for j in (u.cinco_horas, u.semana))
     passo = fonte("Regular", ROD_PX).getlength("M")
-    espera = mensagem_espera(u, agora, int((X1 - X0) / passo) - 2) if u.esperando else None  # o tempo nunca é cortado
+    espera = mensagem_espera(u, agora, int((X1 + extra - X0) / passo) - 2) if u.esperando else None  # o tempo nunca é cortado
     if sem_atividade_confirmada(u, estado):
         estado = u.condicao
     nota = NOTA_SEM_CONFIRMACAO.get(u.condicao, "")
@@ -258,24 +265,26 @@ def fixo(u: UsoClaude, estado: str, agora: datetime, agente: str, h: Optional[Ha
 
 
 def _cabecalho(d, f: Fixo) -> None:
+    x1 = X1 + escala(d)[1]
     w = _texto(d, X0, CAB_Y, f"{f.agente.upper()}@OMBRO", 13, Tema.TEXTO, "Bold")
     _texto(d, X0 + w + 8, CAB_Y, "~ uso", 13, Tema.TERCIARIO)
     rotulo, cor = (ESTADOS.get(f.estado) or CABECALHO_SEM_CONFIRMACAO.get(f.estado)
                    or (f.estado.upper(), Tema.SECUNDARIO))
-    wr = _texto(d, X1, CAB_Y, rotulo, 11, cor, "Bold", "rm")
-    cx, r = X1 - wr - 9, 3.5  # o ponto colorido; o texto diz o estado mesmo sem cor
+    wr = _texto(d, x1, CAB_Y, rotulo, 11, cor, "Bold", "rm")
+    cx, r = x1 - wr - 9, 3.5  # o ponto colorido; o texto diz o estado mesmo sem cor
     d.ellipse((cx - r, CAB_Y - r, cx + r, CAB_Y + r), fill=cor)
-    d.line(((X0, CAB_DIV), (X1, CAB_DIV)), fill=Tema.DIVISOR)
+    d.line(((X0, CAB_DIV), (x1, CAB_DIV)), fill=Tema.DIVISOR)
 
 
 def _quotas(d, f: Fixo) -> None:
+    e = escala(d)[1]
     for i, (rotulo, jan, base) in enumerate((("SESSÃO 5H", f.janelas[0], Tema.LARANJA), ("SEMANAL", f.janelas[1], Tema.AZUL))):
         y = QUOTA_Y + QUOTA_PASSO * i
         _texto(d, X0, y, rotulo, 11, Tema.SECUNDARIO, "Medium")
         pct = jan[0] if jan else None
         cor = cor_nivel(nivel(pct, LIMIARES_QUOTA), base)
-        _barra(d, BARRA_X, y - BARRA_H // 2, BARRA_W, BARRA_H, pct, cor, 12)
-        _texto(d, PCT_X, y, f"{pct:.0f}%" if pct is not None else "—", 15, Tema.TEXTO if pct is not None else Tema.TERCIARIO,
+        _barra(d, BARRA_X, y - BARRA_H // 2, BARRA_W + e, BARRA_H, pct, cor, 12)
+        _texto(d, PCT_X + e, y, f"{pct:.0f}%" if pct is not None else "—", 15, Tema.TEXTO if pct is not None else Tema.TERCIARIO,
                "Bold", "rm")
         _texto(d, BARRA_X, y + RESET_DY, jan[1] if jan else "—", 10, Tema.TERCIARIO)
     if f.aviso:
@@ -321,9 +330,9 @@ def icone(nome: str, cor: tuple, lado: int = ICONE) -> Image.Image:
     return camada
 
 
-def _colar_icone(img: Image.Image, nome: str, x: int, y_centro: int, cor) -> None:
-    ic = icone(nome, cor)
-    img.paste(ic, (x, y_centro - ic.height // 2), ic)
+def _colar_icone(img: Image.Image, nome: str, x: int, y_centro: int, cor, k: float = 1) -> None:
+    ic = icone(nome, cor, round(ICONE * k))
+    img.paste(ic, (round(x * k), round(y_centro * k) - ic.height // 2), ic)
 
 
 def sufixo_das_sessoes(f) -> str:
@@ -334,15 +343,17 @@ def sufixo_das_sessoes(f) -> str:
 
 
 def _estatisticas(img: Image.Image, d, f: Fixo) -> None:
-    d.line(((X0, EST_DIV), (334, EST_DIV)), fill=Tema.DIVISOR)
+    k, e = escala(d)
+    d.line(((X0, EST_DIV), (334 + e, EST_DIV)), fill=Tema.DIVISOR)
     sufixo = sufixo_das_sessoes(f)
-    colunas = ((X0, "tokens", "TOKENS HOJE", tokens(f.tokens_total), ""), (124, "saida", "SAÍDA", tokens(f.tokens_saida), ""),
-               (236, "sessoes", "SESSÕES", str(f.sessoes), sufixo))
+    colunas = ((X0, "tokens", "TOKENS HOJE", tokens(f.tokens_total), ""),
+               (124 + e // 3, "saida", "SAÍDA", tokens(f.tokens_saida), ""),
+               (236 + 2 * e // 3, "sessoes", "SESSÕES", str(f.sessoes), sufixo))
     meio = (EST_ROT + EST_VAL) // 2
     for i, (x, nome, rotulo, valor, suf) in enumerate(colunas):
         if i:
             d.line(((x - 10, EST_DIV + 8), (x - 10, EST_VAL + 8)), fill=Tema.DIVISOR)
-        _colar_icone(img, nome, x, meio, Tema.SECUNDARIO)
+        _colar_icone(img, nome, x, meio, Tema.SECUNDARIO, k)
         xt = x + ICONE + 5
         _texto(d, xt, EST_ROT, rotulo, 10, Tema.TERCIARIO, "Medium")
         w = _texto(d, xt, EST_VAL, valor, 15, Tema.TEXTO, "Bold")
@@ -351,29 +362,35 @@ def _estatisticas(img: Image.Image, d, f: Fixo) -> None:
 
 
 def _sistema(img: Image.Image, d, f: Fixo) -> None:
-    d.line(((X0, HW_DIV), (X1, HW_DIV)), fill=Tema.DIVISOR)
-    _colar_icone(img, "sistema", X0, SIS_Y, Tema.SECUNDARIO)
+    k, e = escala(d)
+    d.line(((X0, HW_DIV), (X1 + e, HW_DIV)), fill=Tema.DIVISOR)
+    _colar_icone(img, "sistema", X0, SIS_Y, Tema.SECUNDARIO, k)
     _texto(d, X0 + ICONE + 6, SIS_Y, "SISTEMA", 11, Tema.SECUNDARIO, "Bold")
-    _texto(d, X1, SIS_Y, f.sistema, 10, Tema.TERCIARIO, ancora="rm")
+    _texto(d, X1 + e, SIS_Y, f.sistema, 10, Tema.TERCIARIO, ancora="rm")
 
 
 def _grafico(img: Image.Image, d, por_hora) -> None:
     # A linha é desenhada em 2x só neste pedaço e reduzida, com o desenho de sempre do layout do Ombro.
-    t = Tela(GRAF_W, GRAF_H, img=Image.new("RGB", (GRAF_W * S, GRAF_H * S), Tema.FUNDO))
-    pico, _ = _grafico_tokens(t, list(por_hora), 0, 0, GRAF_W, GRAF_H, cor=Tema.LARANJA, cor_ponto=Tema.TEXTO)
-    img.paste(t.final(), (GRAF_X, GRAF_Y))
+    k, e = escala(d)
+    largura = GRAF_W + e
+    fundo = Image.new("RGB", (round(largura * k) * S, round(GRAF_H * k) * S), Tema.FUNDO)
+    t = Tela(largura, GRAF_H, img=fundo, escala=k)
+    pico, _ = _grafico_tokens(t, list(por_hora), 0, 0, largura, GRAF_H, cor=Tema.LARANJA, cor_ponto=Tema.TEXTO)
+    img.paste(t.final(), (round(GRAF_X * k), round(GRAF_Y * k)))
     _texto(d, X0, GRAF_ROT, "TOKENS/H", 11, Tema.SECUNDARIO, "Medium")
     _texto(d, X0, GRAF_PICO, pico if pico != "—" else "sem dados", 10, Tema.TERCIARIO)
 
 
 def _x_rodape(d, msg: str) -> tuple[float, float]:
-    passo = d.textlength("M", font=fonte("Regular", ROD_PX))
-    return (LARGURA - (len(msg) + 2) * passo) / 2, passo
+    k, e = escala(d)
+    passo = (d.textlength("M", font=fonte("Regular", ROD_PX)) if k == 1
+             else d.d.textlength("M", font=fonte("Regular", round(ROD_PX * k))) / k)
+    return (LARGURA + e - (len(msg) + 2) * passo) / 2, passo
 
 
 def _rodape(d, f: Fixo) -> None:
     """A mensagem de baixo. O ▲ de quem espera pulsa a cada quadro: ele fica em `_triangulo`."""
-    d.line(((X0, ROD_DIV), (X1, ROD_DIV)), fill=Tema.DIVISOR)
+    d.line(((X0, ROD_DIV), (X1 + escala(d)[1], ROD_DIV)), fill=Tema.DIVISOR)
     if f.espera:
         x, passo = _x_rodape(d, f.espera)
         _texto(d, x + 2 * passo, ROD_Y, f.espera, ROD_PX, Tema.AMARELO, "Medium")
@@ -396,8 +413,8 @@ def _triangulo(d, espera: str, agora_mono: float) -> None:
     d.polygon(((tx, y - s), (tx - s, y + s * .8), (tx + s, y + s * .8)), fill=_mistura(Tema.FUNDO, Tema.AMARELO, pulso))
 
 
-def _desenhar_fixo(img: Image.Image, f: Fixo) -> None:
-    d = ImageDraw.Draw(img)
+def _desenhar_fixo(img: Image.Image, f: Fixo, g: Geometria = PADRAO) -> None:
+    d = pincel(img, g)
     _cabecalho(d, f)
     _quotas(d, f)
     _estatisticas(img, d, f)
@@ -407,6 +424,7 @@ def _desenhar_fixo(img: Image.Image, f: Fixo) -> None:
 
 
 def _hardware(d, h: Hardware) -> tuple[int, int]:
+    e = escala(d)[1]
     cpu, ram = pct_cpu(h), pct_ram(h)
     n_cpu = _nivel_cpu.avaliar(cpu)
     n_ocupacao = _nivel_ram.avaliar(ram)
@@ -418,11 +436,11 @@ def _hardware(d, h: Hardware) -> tuple[int, int]:
         _texto(d, X0, y, rotulo, 11, Tema.SECUNDARIO, "Medium")
         _texto(d, HW_VALOR_X, y, valor, 12, Tema.TEXTO if pct is not None else Tema.TERCIARIO, "Bold", "rm")
         cor = cor_nivel(n, base)
-        _barra(d, HW_BARRA_X, y - HW_BARRA_H // 2, HW_BARRA_W, HW_BARRA_H, pct, cor, 20)
+        _barra(d, HW_BARRA_X, y - HW_BARRA_H // 2, HW_BARRA_W + e, HW_BARRA_H, pct, cor, 20)
         if rotulo == "RAM" and pct is not None:
             # quando a cor vem da Memory Pressure, e não da ocupação, a tela diz isso no lugar do %
             direita = "pressão" if n_ram > n_ocupacao else f"{pct:.0f}%"
-            _texto(d, X1, y, direita, 12, cor if n else Tema.SECUNDARIO, "Bold", "rm")
+            _texto(d, X1 + e, y, direita, 12, cor if n else Tema.SECUNDARIO, "Bold", "rm")
     return n_cpu, n_ram
 
 
@@ -450,61 +468,74 @@ class FixoOutro:
     sistema: str
 
 
-def _desenhar_agente(img: Image.Image, f: FixoOutro) -> None:
-    d, v = ImageDraw.Draw(img), f.v
+def _desenhar_agente(img: Image.Image, f: FixoOutro, g: Geometria = PADRAO) -> None:
+    d, v = pincel(img, g), f.v
+    k, e = escala(d)
+    x1, esquerda = X1 + e, LARGURA_A_ESQUERDA + e
     w = _texto(d, X0, CAB_Y, f"{v.titulo.upper()}@OMBRO", 13, Tema.TEXTO, "Bold")
     _texto(d, X0 + w + 8, CAB_Y, f"~ {v.modo}", 13, Tema.TERCIARIO)
     rotulo, cor = v.rotulo.upper(), TONS[v.tom]
-    wr = _texto(d, X1, CAB_Y, rotulo, 11, cor, "Bold", "rm")
-    cx, r = X1 - wr - 9, 3.5
+    wr = _texto(d, x1, CAB_Y, rotulo, 11, cor, "Bold", "rm")
+    cx, r = x1 - wr - 9, 3.5
     d.ellipse((cx - r, CAB_Y - r, cx + r, CAB_Y + r), fill=cor)
-    d.line(((X0, CAB_DIV), (X1, CAB_DIV)), fill=Tema.DIVISOR)
-    _texto(d, X0, 46, _cortar_px(v.mensagem, "Medium", 11, LARGURA_A_ESQUERDA), 11, Tema.SECUNDARIO, "Medium")
+    d.line(((X0, CAB_DIV), (x1, CAB_DIV)), fill=Tema.DIVISOR)
+    _texto(d, X0, 46, _cortar_px(v.mensagem, "Medium", 11, esquerda), 11, Tema.SECUNDARIO, "Medium")
     for i, (projeto, estado, tom, desde) in enumerate(v.linhas):
         y = 70 + 20 * i
-        _texto(d, X0, y, _cortar_px(projeto, "Bold", 11, 100), 11, Tema.TEXTO, "Bold")
-        _texto(d, 120, y, _cortar_px(estado, "Medium", 11, 130), 11, TONS[tom], "Medium")
-        _texto(d, 334, y, desde, 10, Tema.TERCIARIO, ancora="rm")
-    _texto(d, X0, AVISO_Y, _cortar_px(v.resumo, "Regular", 10, LARGURA_A_ESQUERDA), 10, Tema.TERCIARIO)
-    d.line(((X0, EST_DIV), (334, EST_DIV)), fill=Tema.DIVISOR)
+        _texto(d, X0, y, _cortar_px(projeto, "Bold", 11, 100 + e // 2), 11, Tema.TEXTO, "Bold")
+        _texto(d, 120 + e // 2, y, _cortar_px(estado, "Medium", 11, 130 + e // 4), 11, TONS[tom], "Medium")
+        _texto(d, 334 + e, y, desde, 10, Tema.TERCIARIO, ancora="rm")
+    _texto(d, X0, AVISO_Y, _cortar_px(v.resumo, "Regular", 10, esquerda), 10, Tema.TERCIARIO)
+    d.line(((X0, EST_DIV), (334 + e, EST_DIV)), fill=Tema.DIVISOR)
     meio = (EST_ROT + EST_VAL) // 2
-    for i, (x, nome, titulo, valor) in enumerate(((X0, "tokens", "TOKENS HOJE", v.tokens), (124, "saida", "SAÍDA", v.saida),
-                                                  (236, "sessoes", "SESSÕES", v.conta))):
+    for i, (x, nome, titulo, valor) in enumerate(((X0, "tokens", "TOKENS HOJE", v.tokens),
+                                                  (124 + e // 3, "saida", "SAÍDA", v.saida),
+                                                  (236 + 2 * e // 3, "sessoes", "SESSÕES", v.conta))):
         if i:
             d.line(((x - 10, EST_DIV + 8), (x - 10, EST_VAL + 8)), fill=Tema.DIVISOR)
-        _colar_icone(img, nome, x, meio, Tema.SECUNDARIO)
+        _colar_icone(img, nome, x, meio, Tema.SECUNDARIO, k)
         _texto(d, x + ICONE + 5, EST_ROT, titulo, 10, Tema.TERCIARIO, "Medium")
         _texto(d, x + ICONE + 5, EST_VAL, valor, 15, Tema.TEXTO if valor != "—" else Tema.TERCIARIO, "Bold")
     _sistema(img, d, f)
     _texto(d, X0, GRAF_ROT, "TOKENS/H", 11, Tema.SECUNDARIO, "Medium")
     _texto(d, GRAF_X, GRAF_ROT, "não informado por este agente", 10, Tema.TERCIARIO)
-    d.line(((X0, ROD_DIV), (X1, ROD_DIV)), fill=Tema.DIVISOR)
+    d.line(((X0, ROD_DIV), (x1, ROD_DIV)), fill=Tema.DIVISOR)
     x, passo = _x_rodape(d, v.rodape)
     cor_rodape = Tema.SECUNDARIO if v.tom_rodape in ("ok", "neutro") else TONS[v.tom_rodape]
     _texto(d, x + 2 * passo, ROD_Y, v.rodape, ROD_PX, cor_rodape, "Medium" if v.tom_rodape in ("alerta", "erro") else "Regular")
 
 
 def desenhar_minimal(h: Hardware, u: UsoClaude, mascote: Mascote, agora: datetime, agora_mono: float,
-                     agente: str = "claude", usar_cache: bool = True, visao=None) -> Image.Image:
+                     agente: str = "claude", usar_cache: bool = True, visao=None,
+                     geometria: Geometria = PADRAO) -> Image.Image:
     global _ultimo_fixo
-    f = (FixoOutro(visao, texto_sistema(h)) if visao is not None else fixo(u, mascote.estado, agora, agente, h))
-    if usar_cache and _ultimo_fixo is not None and _ultimo_fixo[0] == f:
+    f = (FixoOutro(visao, texto_sistema(h)) if visao is not None
+         else fixo(u, mascote.estado, agora, agente, h, geometria.extra_x))
+    chave = (f, geometria)
+    if usar_cache and _ultimo_fixo is not None and _ultimo_fixo[0] == chave:
         img = _ultimo_fixo[1].copy()
     else:
-        img = Image.new("RGB", (LARGURA, ALTURA), Tema.FUNDO)
+        img = Image.new("RGB", (geometria.largura, geometria.altura), Tema.FUNDO)
         if visao is not None:
-            _desenhar_agente(img, f)
+            _desenhar_agente(img, f, geometria)
         else:
-            _desenhar_fixo(img, f)
+            _desenhar_fixo(img, f, geometria)
         if usar_cache:
-            _ultimo_fixo = (f, img.copy())
-    d = ImageDraw.Draw(img)
+            _ultimo_fixo = (chave, img.copy())
+    d = pincel(img, geometria)
     _hardware(d, h)
     if visao is not None:
         if visao.tom_rodape in ("alerta", "erro"):
             _triangulo(d, visao.rodape, agora_mono)
     elif f.espera:
         _triangulo(d, f.espera, agora_mono)
-    cam = mascote.camada(agora_mono).resize((CLOUD_W, CLOUD_H), Image.LANCZOS)  # o cloud de sempre, menor
-    img.paste(cam, (CLOUD_X, CLOUD_Y), cam)
+    colar_cloud(img, mascote, agora_mono, geometria)
     return img
+
+
+def colar_cloud(img: Image.Image, mascote: Mascote, agora_mono: float, g: Geometria) -> None:
+    """O cloud de sempre, menor, na coluna da direita (o mesmo lugar no Multiagente)."""
+    k = g.k
+    cam = mascote.camada(agora_mono) if k == 1 else mascote.camada(agora_mono, escala=k)
+    cam = cam.resize((round(CLOUD_W * k), round(CLOUD_H * k)), Image.LANCZOS)
+    img.paste(cam, (round((CLOUD_X + g.extra_x) * k), round(CLOUD_Y * k)), cam)

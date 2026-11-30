@@ -40,6 +40,7 @@ from config import (AVATAR_CHAVES, CHAVES_VISIVEIS, LAYOUTS_ACEITOS, PERSISTENTE
 from core.models import Activity, Attention
 from core.resumo import resumir_provider
 from logging_config import SoQuandoMuda, curto, logger, sem_casa
+from telas import BrilhoNaoSuportado
 
 from . import VERSAO
 from . import preferencias
@@ -590,6 +591,10 @@ class Daemon:
         """Roda dentro do laço (via Aplicacao.executar): tudo junto, ou nada."""
         app = self.app
         antes = app.cfg
+        # perguntado aqui, dentro do laço: é a tela escolhida agora. O pedido inteiro é recusado antes de qualquer
+        # efeito (nem gravado, nem confirmado)
+        if "brilho" in vivas and not app.aceita_brilho():
+            raise ErroIPC(VALIDATION_ERROR, f"{BrilhoNaoSuportado()}. Nada mudou")
         try:
             return antes, app.aplicar_cfg(preferencias.aplicar_em(antes, vivas))
         except Exception:

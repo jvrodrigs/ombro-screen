@@ -57,6 +57,15 @@ COL_X, COL_Y, COL_W, COL_H = 316, 26, 156, 170  # coluna reservada; nada passa d
 ENQUADRAMENTO = oa.Enquadramento(COL_W, COL_H, 168, S)
 ESTILO = oa.Estilo(enquadramento=ENQUADRAMENTO, paleta=oa.Paleta(verde=VERDE), fonte=oa.fonte_jetbrains_mono(S))
 
+
+@lru_cache(maxsize=4)
+def estilo_em(escala: float) -> oa.Estilo:
+    """O estilo de sempre numa camada `escala` vezes maior (uma tela de mais pixels): o mascote é redesenhado nesse
+    tamanho, com os mesmos números do palco."""
+    enq = oa.Enquadramento(round(COL_W * escala), round(COL_H * escala), round(168 * escala), S)
+    return oa.Estilo(enquadramento=enq, paleta=ESTILO.paleta, fonte=ESTILO.fonte)
+
+
 BX0, BY0, BX1, BY1 = palco.BX0, palco.BY0, palco.BX1, palco.BY1  # a área onde o avatar cabe (unidades da camada)
 CX, W, H = palco.CX, palco.W, palco.H
 ALTURA_OLHAR = palco.ALTURA_OLHAR  # na inclinação, os olhos andam como se estivessem a esta altura da base
@@ -253,10 +262,18 @@ class Mascote(oa.Animador):
         self._pose_da_troca = (pose, u)
         return pose, u
 
-    def camada(self, agora: float) -> Image.Image:
+    def camada(self, agora: float, escala: float = 1) -> Image.Image:
         """O quadro do Animador. Numa troca de pacote, um cruzamento: o mesmo corpo (a pose misturada), com os olhos e
         os extras do pacote de antes sumindo enquanto os do novo aparecem (desenhados pelo oa.desenhar, como o Animador
-        desenha). Assim nenhum extra pisca: o ✓, o zzZ ou o "?" de um vira o do outro."""
+        desenha). Assim nenhum extra pisca: o ✓, o zzZ ou o "?" de um vira o do outro.
+
+        Com `escala`, a camada é desenhada para uma tela que tem esse tanto de pixels por unidade."""
+        if escala != 1:
+            antes, self.estilo = self.estilo, estilo_em(escala)
+            try:
+                return self.camada(agora)
+            finally:
+                self.estilo = antes
         img = super().camada(agora)
         troca, pose = self._troca_pacote, self._pose_da_troca
         if troca is None or pose is None or self._troca is not None:  # fora da troca, ou trocando de avatar junto

@@ -23,8 +23,13 @@ core/resumo.py             o resumo de todos os agentes, para o layout multiagen
         ▼
 mascote.py + layout_*.py / render.py      decidem o estado do cloud e desenham
         ▼
-saida.py                   tela USB (direto ou serial) ou simulador HTTP
+telas.py                   com USB: escolhe uma tela (a 5,2" ou a de sempre), troca e reconecta
+tur_usb.py / saida.py      TURZX 5,2" · tela de sempre (USB direto ou serial) ou simulador HTTP
 ```
+
+A tela é escolhida antes de cada desenho (`Aplicacao.geometria`): o layout recebe a resolução (`geometria.py`) e o
+mesmo quadro vai para a saída e para o `display.preview`. Trocar de tela não recria o `Monitor`, o estado nem o
+mascote. O protocolo da 5,2" e a regra de escolha estão em [protocolo-tur-usb.md](protocolo-tur-usb.md).
 
 `core/monitor.py` (o `Monitor`) junta registro, estado, eventos e banco; o laço (`ombro/app.py`, o mesmo no
 `tela.py` e no `ombrod`) chama `monitor.atualizar_todos()` no ritmo da coleta, nunca a cada quadro. O `--demo` passa pelo mesmo caminho
@@ -229,6 +234,13 @@ React (app/src) ──comandos Tauri tipados──► Rust (app/src-tauri)
 ## Limitações conhecidas
 
 - Os horários são locais e sem fuso, como no resto do Ombro.
+- A TURZX 5,2" é experimental: a exibição, os quatro layouts, as animações, a reconexão e a troca com a 3,5" foram
+  observados numa tela física. Uma sessão de 15 min 26 s manteve cerca de 4,9 quadros confirmados por segundo, sem
+  erros USB nem reconexões inesperadas. Seguem pendentes providers reais, o app empacotado, a comparação da prévia e a
+  CI remota (incluindo confirmação de Python 3.9); o brilho é indisponível nela
+  ([o registro](protocolo-tur-usb.md#o-que-continua-pendente)). Uma só tela fica ativa por vez.
+- `ombro/medicao.py` é um diagnóstico temporário de tempos, desligado por padrão
+  ([como ligar](protocolo-tur-usb.md#diagnóstico-de-tempos-desenvolvimento)).
 - Sem os hooks, o Claude Code não diz se uma sessão parada espera uma resposta ou uma aprovação: as duas
   viram `waiting_user`.
 - A ordem entre snapshots e eventos do mesmo provider é decidida pelo horário de cada um; não há relógio

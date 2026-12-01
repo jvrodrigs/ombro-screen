@@ -6,6 +6,7 @@
   python3 -m ombro integrations install claude
   python3 -m ombro integrations uninstall cursor
   python3 -m ombro integrations rollback claude              volta o arquivo para o último backup
+  ... codex --expect MARCA    confirma a mudança vista no --dry-run (obrigatório para trocar entradas do Cursor)
 
 Onde (formatos das documentações oficiais; detalhes em docs/integrations.md):
   claude  $CLAUDE_CONFIG_DIR/settings.json (padrão ~/.claude)   {"hooks": {Evento: [{"hooks": [{type, command, async}]}]}}
@@ -21,13 +22,14 @@ Regras:
   - instalar duas vezes não duplica nada; reinstalar só troca as entradas do Ombro (outro caminho, outro python);
   - antes de gravar: backup (0600, os 10 mais recentes por agente) em ~/.ombro-screen/backups/integrations/;
     grava de uma vez (ombro/arquivos.py) e só se ninguém mexeu no arquivo desde a leitura; depois relê e confere,
-    e, se não bate, volta o backup sozinho;
+    e, se não bate, volta o backup sozinho (no Codex não: nada é desfeito, e o erro diz como recuperar à mão);
   - JSON inválido, formato desconhecido, sem permissão ou pasta do agente inexistente: nada é gravado.
 """
 from __future__ import annotations
 
 import difflib
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -40,6 +42,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from logging_config import curto, logger
+from providers import codex_cli
 
 from . import integracao_opencode
 from .arquivos import ArquivoMudou, assinatura, destino_real, gravar_atomico
@@ -56,6 +59,13 @@ FALLBACK = {  # o que vem depois de "PROVIDER" no comando: garante código 0 mes
     "cursor": ["2>/dev/null", "||", "echo", "{}"],  # no Cursor, código 2 bloqueia e alguns hooks pedem JSON
 }
 FALLBACKS_ACEITOS = ([], ["||", "true"], ["2>/dev/null", "||", "echo", "{}"])  # formas que a documentação já usou
+# Codex 0.172.0: só nestes eventos o `matcher` de um grupo filtra alguma coisa (codex-rs/hooks, HOOK_EVENT_NAMES_WITH_MATCHERS)
+CODEX_COM_MATCHER = frozenset(("PreToolUse", "PermissionRequest", "PostToolUse", "PreCompact", "PostCompact",
+                               "SessionStart", "SessionEnd", "SubagentStart", "SubagentStop"))
+# o que o importador do Codex cria a partir dos hooks do Ombro no Cursor (os outros dois eventos ele descarta)
+IMPORTADOS_DO_CURSOR = ("PostToolUse", "SessionStart", "Stop", "UserPromptSubmit")
+NOTA_RECUPERACAO = ("As entradas importadas do Cursor são trocadas pelos hooks do Codex. O Ombro não altera o "
+                    "config.toml: revise os hooks novos no Codex (/hooks; no app, Settings > Hooks).")
 
 
 class ErroIntegracao(Exception):
@@ -89,7 +99,11 @@ class Alvo:
         return casa / ".cursor" / "hooks.json"
 
     def instalado(self) -> bool:
-        return (any(shutil.which(e) for e in self.executaveis) or any(Path(a).exists() for a in self.apps)
+        if self.provider == "codex":  # também fora do PATH do app (NVM, FNM, Volta, npm): providers/codex_cli.py
+            achado = codex_cli.localizar() is not None
+        else:
+            achado = any(shutil.which(e) for e in self.executaveis)
+        return (achado or any(Path(a).exists() for a in self.apps)
                 or (self.provider == "claude" and self.arquivo.parent.is_dir()))
 
     def handler(self, comando: str, evento: str) -> dict:
@@ -164,6 +178,7 @@ class Leitura:
     antes: object  # assinatura, para notar mudanças de outros programas
     indent: int = 2
     nova_linha: bool = True
+    bruto: bytes = b""  # os bytes lidos, para devolver exatamente o que havia
 
 
 def _indentacao(texto: str) -> int:
@@ -176,6 +191,14 @@ def _indentacao(texto: str) -> int:
 
 def ler(alvo: Alvo) -> Leitura:
     arq = destino_real(alvo.arquivo)
+    if alvo.provider == "codex":  # sem permissão não é o mesmo que não existir: nunca vira "sem hooks" (e saudável)
+        try:
+            with open(arq, "rb"):
+                pass
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            raise ErroIntegracao(f"não consegui ler {curto(arq)} ({type(e).__name__})") from None
     antes = assinatura(arq) if arq.exists() else None
     if not arq.exists():
         if not arq.parent.is_dir():
@@ -184,6 +207,7 @@ def ler(alvo: Alvo) -> Leitura:
         base = {"version": 1, "hooks": {}} if alvo.provider == "cursor" else {}
         return Leitura(arq, False, "", base, None)
     try:
+        bruto = arq.read_bytes()
         texto = arq.read_text(encoding="utf-8")
     except PermissionError:
         raise ErroIntegracao(f"sem permissão para ler {curto(arq)}") from None
@@ -199,7 +223,7 @@ def ler(alvo: Alvo) -> Leitura:
     if not isinstance(dados, dict):
         raise ErroIntegracao(f"{curto(arq)} deve ter um objeto JSON no topo; o Ombro não mexe nele")
     _conferir_formato(alvo, dados, arq)
-    return Leitura(arq, True, texto, dados, antes, _indentacao(texto), texto.endswith("\n"))
+    return Leitura(arq, True, texto, dados, antes, _indentacao(texto), texto.endswith("\n"), bruto)
 
 
 def _conferir_formato(alvo: Alvo, dados: dict, arq: Path) -> None:
@@ -227,6 +251,37 @@ def _handlers(alvo: Alvo, grupos: list):
                 yield g, g["hooks"], h
 
 
+# ---------- o Codex: matchers e as entradas importadas do Cursor ----------
+def _restringe(alvo: Alvo, evento: str, grupo: dict) -> bool:
+    """O grupo só roda o handler em alguns casos? Um hook do Ombro ali não vale como um global."""
+    return alvo.provider == "codex" and evento in CODEX_COM_MATCHER and grupo.get("matcher") not in (None, "", "*")
+
+
+def _comando_importado(h: dict) -> Optional[str]:
+    """O comando, se `h` é exatamente o que o importador do Codex grava de um hook do Ombro no Cursor: só `type` e
+    `command`, e o comando igual, byte a byte, ao que o instalador do Cursor escreve (caminhos absolutos)."""
+    comando = h.get("command")
+    if set(h) != {"type", "command"} or h.get("type") != "command" or not isinstance(comando, str):
+        return None
+    py, script = _python_e_hook(comando)
+    if not (py and script and os.path.isabs(py) and os.path.isabs(script) and os.path.basename(script) == "ombro_hook.py"
+            and re.fullmatch(r"python[0-9.]*", os.path.basename(py))):
+        return None
+    fallback = ["'{}'" if t == "{}" else t for t in FALLBACK["cursor"]]
+    return comando if comando == " ".join([shlex.quote(py), shlex.quote(script), "cursor", *fallback]) else None
+
+
+def _importadas_do_cursor(dados: dict) -> list:
+    """[(evento, handler)] da importação inteira e inequívoca: os quatro eventos, uma vez cada, o mesmo comando, em
+    grupos sem matcher. Qualquer outra combinação devolve [] (e fica em conflito, sem ser tocada)."""
+    achadas = [(evento, g, h) for evento, grupos in dados.get("hooks", {}).items() for g in grupos
+               for h in g.get("hooks", []) if _comando_importado(h)]
+    if (sorted(evento for evento, _, _ in achadas) != list(IMPORTADOS_DO_CURSOR)
+            or len({h["command"] for _, _, h in achadas}) != 1 or any("matcher" in g for _, g, _ in achadas)):
+        return []
+    return [(evento, h) for evento, _, h in achadas]
+
+
 @dataclass
 class Analise:
     provider: str
@@ -240,6 +295,8 @@ class Analise:
     sobrando: List[str] = field(default_factory=list)  # eventos que o Ombro não usa mais, com entrada do Ombro
     hook_existe: bool = True
     erro: Optional[str] = None
+    importadas: List[str] = field(default_factory=list)  # só Codex: as entradas importadas do Cursor, recuperáveis
+    restritos: List[str] = field(default_factory=list)  # só Codex: hook do Ombro preso a um matcher
 
     @property
     def estado(self) -> str:
@@ -247,9 +304,10 @@ class Analise:
             return "invalid"
         if self.ambiguos:
             return "conflict"
-        if set(self.presentes) == set(self.eventos) and not self.desatualizados and not self.sobrando:
+        if (set(self.presentes) == set(self.eventos) and not self.desatualizados and not self.sobrando
+                and not self.importadas and not self.restritos):
             return "configured"
-        if self.presentes or self.desatualizados:
+        if self.presentes or self.desatualizados or self.importadas or self.restritos:
             return "partial"
         return "not_configured"
 
@@ -258,25 +316,37 @@ class Analise:
                                            "desatualizados", "ambiguos", "sobrando", "hook_existe", "erro")}
         d["file"] = d.pop("arquivo")
         d["state"] = self.estado
+        if self.provider == "codex":
+            d.update(importadas=self.importadas, restritos=self.restritos)
         return d
 
 
-def analisar(alvo: Alvo, python: Optional[str] = None, leitura: Optional[Leitura] = None) -> Analise:
+def analisar(alvo: Alvo, python: Optional[str] = None, leitura: Optional[Leitura] = None,
+             instalado: Optional[bool] = None) -> Analise:
+    """`instalado`: quem só quer o estado dos hooks passa um valor e evita procurar a ferramenta."""
     eventos = list(_eventos(alvo.provider))
-    a = Analise(alvo.provider, curto(alvo.arquivo), alvo.arquivo.exists(), alvo.instalado(), eventos,
-                hook_existe=HOOK.exists())
+    a = Analise(alvo.provider, curto(alvo.arquivo), os.path.exists(alvo.arquivo),
+                alvo.instalado() if instalado is None else instalado, eventos, hook_existe=HOOK.exists())
     try:
         leitura = leitura or ler(alvo)
     except ErroIntegracao as e:
-        if not alvo.arquivo.exists() and not alvo.arquivo.parent.is_dir():
+        if not os.path.exists(alvo.arquivo) and not os.path.isdir(alvo.arquivo.parent):
             return a  # agente sem pasta: simplesmente não configurado
         a.erro = str(e)
         return a
+    importadas = {id(h) for _, h in _importadas_do_cursor(leitura.dados)} if alvo.provider == "codex" else set()
     for evento, grupos in leitura.dados.get("hooks", {}).items():
-        for _g, _lista, h in _handlers(alvo, grupos):
+        if alvo.provider == "codex":  # o formato plano do Cursor dentro do arquivo do Codex
+            a.ambiguos.extend(evento for g in grupos if e_do_ombro(g.get("command")) is not False)
+        for g, _lista, h in _handlers(alvo, grupos):
+            if id(h) in importadas:
+                a.importadas.append(evento)
+                continue
             dono = e_do_ombro(h.get("command"), alvo.provider)
             if dono is None:
                 a.ambiguos.append(evento)
+            elif dono and _restringe(alvo, evento, g):
+                a.restritos.append(evento)
             elif dono:
                 # certa = este ombro_hook.py, um python que existe (o pedido, se houver) e os campos de sempre
                 py, script = _python_e_hook(h["command"])
@@ -288,6 +358,9 @@ def analisar(alvo: Alvo, python: Optional[str] = None, leitura: Optional[Leitura
                     a.presentes.append(evento)
                 else:
                     a.desatualizados.append(evento)
+    if a.ambiguos and a.importadas:  # com qualquer outra coisa estranha, nada é recuperado: tudo é conflito
+        a.ambiguos.extend(a.importadas)
+        a.importadas = []
     return a
 
 
@@ -327,6 +400,39 @@ def _sem_entradas_do_ombro(alvo: Alvo, dados: dict, manter: Optional[Dict[str, d
     return novo
 
 
+def _ajustar_codex(alvo: Alvo, dados: dict, certas: Dict[str, dict]) -> dict:
+    """Cópia de `dados` com as entradas do Ombro ajustadas. `certas` (evento -> entrada) é a instalação: a primeira
+    entrada global do evento (ou a importada do Cursor) vira a certa, no mesmo lugar, e as demais saem. Sem `certas`
+    é a remoção, que não mexe nas importadas. Matchers, metadados, grupos vazios e o que é de terceiros ficam."""
+    novo = json.loads(json.dumps(dados))
+    hooks = novo.get("hooks")
+    if not isinstance(hooks, dict):
+        return novo
+    importadas = {id(h) for _, h in _importadas_do_cursor(novo)} if certas else set()
+    for evento in list(hooks):
+        grupos = hooks[evento]
+        mantido = removeu_grupo = False
+        for g in list(grupos):
+            lista = g.get("hooks", [])
+            retirou = False
+            for h in list(lista):
+                if not (id(h) in importadas or e_do_ombro(h.get("command"), alvo.provider)):
+                    continue
+                i = next(i for i, x in enumerate(lista) if x is h)
+                if evento in certas and not mantido and not _restringe(alvo, evento, g):
+                    lista[i] = certas[evento]
+                    mantido = True
+                    continue
+                del lista[i]
+                retirou = True
+            if retirou and not lista and set(g) == {"hooks"}:  # o grupo era só do Ombro, sem nada de ninguém
+                del grupos[next(i for i, x in enumerate(grupos) if x is g)]
+                removeu_grupo = True
+        if removeu_grupo and not grupos and evento not in certas:
+            del hooks[evento]
+    return novo
+
+
 def planejar_instalacao(alvo: Alvo, leitura: Leitura, python: Optional[str] = None) -> dict:
     python = python or python_em_uso(alvo, leitura)
     cmd = comando_do_hook(alvo.provider, python)
@@ -337,19 +443,24 @@ def planejar_instalacao(alvo: Alvo, leitura: Leitura, python: Optional[str] = No
             f"({', '.join(sorted(set(analise.ambiguos)))}). Para não duplicar nem apagar algo seu, nada foi feito: "
             "remova ou ajuste essas entradas à mão e rode de novo.")
     certas = {ev: alvo.handler(cmd, ev) for ev in analise.eventos}
-    novo = _sem_entradas_do_ombro(alvo, leitura.dados, manter=certas)
+    if alvo.provider == "codex":
+        novo = _ajustar_codex(alvo, leitura.dados, certas)
+    else:
+        novo = _sem_entradas_do_ombro(alvo, leitura.dados, manter=certas)
     hooks = novo.setdefault("hooks", {})
     if alvo.provider == "cursor":
         novo.setdefault("version", 1)
     for ev in analise.eventos:
         grupos = hooks.setdefault(ev, [])
-        ja = any(h == certas[ev] for _g, _l, h in _handlers(alvo, grupos))
+        ja = any(h == certas[ev] for g, _l, h in _handlers(alvo, grupos) if not _restringe(alvo, ev, g))
         if not ja:
             grupos.append(alvo.grupo(cmd, ev))
     return novo
 
 
 def planejar_remocao(alvo: Alvo, leitura: Leitura) -> dict:
+    if alvo.provider == "codex":
+        return _ajustar_codex(alvo, leitura.dados, {})
     return _sem_entradas_do_ombro(alvo, leitura.dados)
 
 
@@ -436,45 +547,121 @@ class Resultado:
     backup: Optional[str] = None
     analise: Optional[dict] = None
     nota: str = ""
+    base: Optional[str] = None  # só Codex: a marca da prévia; confirmar com ela recusa qualquer diferença
 
     def como_dict(self) -> dict:
-        return {"provider": self.provider, "action": self.acao, "file": self.arquivo, "changed": self.mudou,
-                "dry_run": self.dry_run, "diff": self.diff, "backup": self.backup, "check": self.analise, "note": self.nota}
+        d = {"provider": self.provider, "action": self.acao, "file": self.arquivo, "changed": self.mudou,
+             "dry_run": self.dry_run, "diff": self.diff, "backup": self.backup, "check": self.analise, "note": self.nota}
+        if self.base:
+            d["base"] = self.base
+        return d
 
 
-def _aplicar(alvo: Alvo, leitura: Leitura, novo: dict, acao: str, dry_run: bool, conferir) -> Resultado:
+def _marca(antes: Optional[bytes], depois: bytes) -> str:
+    """Identifica uma mudança: o que há no arquivo agora (ou nada) e o que ficaria."""
+    partes = ("ausente" if antes is None else hashlib.sha256(antes).hexdigest(), hashlib.sha256(depois).hexdigest())
+    return hashlib.sha256("\n".join(partes).encode()).hexdigest()
+
+
+def _conferir_previa(esperado: Optional[str], r: Resultado) -> None:
+    if esperado is not None and not r.dry_run and esperado != r.base:
+        raise ErroIntegracao(f"{r.arquivo} (ou a mudança) não é mais o da prévia; nada foi gravado: veja a prévia de novo")
+
+
+def _so_codex(provider: str, esperado: Optional[str]) -> None:
+    if esperado is not None and provider != "codex":
+        raise ErroIntegracao("--expect vale só para o codex")
+
+
+def _recuperacao(arquivo: Path, existia: bool, backup: Optional[Path], nosso: bool) -> str:
+    """O que dizer quando, no Codex, algo não confere depois de gravar. O Ombro não desfaz sozinho."""
+    texto = [f"{curto(arquivo)} foi gravado e o Ombro não desfez a gravação (no Codex, desfazer sozinho poderia apagar "
+             "o que outro programa gravou)."]
+    if nosso:
+        texto.append("A conferência depois de gravar não passou.")
+    else:
+        texto.append("CONFLITO: o arquivo mudou (ou sumiu) depois da troca feita pelo Ombro; o que está lá foi preservado.")
+    alvo = shlex.quote(str(arquivo))
+    if existia and backup is not None:
+        copia = shlex.quote(str(backup))
+        if nosso:
+            texto.append(f"Para voltar ao anterior, feche o Codex, confira o arquivo e rode: cp -- {copia} {alvo}")
+        else:
+            texto.append(f"Compare antes de recuperar: diff -- {copia} {alvo}  . Copiar o backup por cima (cp -- {copia} "
+                         f"{alvo}) apaga a mudança do outro programa; faça isso só se for o que você quer.")
+    elif nosso:
+        texto.append(f"Antes não havia arquivo, então não há backup. Para voltar a esse estado, feche o Codex, confira o "
+                     f"arquivo e apague-o você mesmo: rm -i -- {alvo}")
+    else:
+        texto.append(f"Antes não havia arquivo, então não há backup. Revise {alvo}: ele tem uma mudança que não é do "
+                     "Ombro; não o apague sem conferir.")
+    return " ".join(texto)
+
+
+def _concluir_codex(alvo: Alvo, leitura: Leitura, novo: dict, conferir, preparada: list, backup: Optional[Path]) -> None:
+    """Confere a gravação no Codex sem nunca desfazê-la. O arquivo só é "o do Ombro" se a assinatura dele for a do
+    temporário que o próprio Ombro preparou: reler o destino não prova de quem ele é."""
+    try:
+        depois = ler(alvo)
+        ok = conferir(depois) and depois.dados == novo
+    except (ErroIntegracao, OSError):
+        ok = False
+    try:  # por último, para pegar também quem gravou durante a conferência
+        nosso = bool(preparada) and assinatura(leitura.arquivo) == preparada[0]
+    except OSError:
+        nosso = False
+    if not (ok and nosso):
+        raise ErroIntegracao(_recuperacao(leitura.arquivo, leitura.existe, backup, nosso))
+
+
+def _aplicar(alvo: Alvo, leitura: Leitura, novo: dict, acao: str, dry_run: bool, conferir,
+             esperado: Optional[str] = None, exigir_previa: bool = False) -> Resultado:
     texto = serializar(novo, leitura)
     mudou = (novo != leitura.dados) or (not leitura.existe and acao == "install")
     r = Resultado(alvo.provider, acao, curto(leitura.arquivo), mudou, dry_run, diferenca(leitura, texto) if mudou else "")
+    codex = alvo.provider == "codex"
+    if codex:
+        r.base = _marca(leitura.bruto if leitura.existe else None, texto.encode("utf-8"))
+    _conferir_previa(esperado, r)
+    if exigir_previa and not dry_run and esperado is None:
+        raise ErroIntegracao("trocar as entradas importadas do Cursor pede confirmação: veja a mudança com --dry-run e "
+                             "repita com --expect e a marca mostrada (no app, Agentes > Reparar integração)")
     if not mudou or dry_run:
         return r
     if not os.access(leitura.arquivo if leitura.existe else leitura.arquivo.parent, os.W_OK):
         raise ErroIntegracao(f"sem permissão para gravar {curto(leitura.arquivo)} (somente leitura?); nada foi feito")
+    backup = None
     if leitura.existe:
         try:
-            r.backup = curto(fazer_backup(alvo.provider, leitura.arquivo, leitura.arquivo.read_bytes()))
+            backup = fazer_backup(alvo.provider, leitura.arquivo, leitura.arquivo.read_bytes())
+            r.backup = curto(backup)
         except OSError as e:
             raise ErroIntegracao(f"não consegui fazer o backup ({type(e).__name__}); sem backup, nada é gravado") from None
+    preparada: list = []  # só Codex: a assinatura do temporário do próprio Ombro
     try:
-        gravar_atomico(leitura.arquivo, texto.encode("utf-8"), modo=0o600, antes=leitura.antes)
+        extra = {"ao_preparar": preparada.append} if codex else {}
+        gravar_atomico(leitura.arquivo, texto.encode("utf-8"), modo=0o600, antes=leitura.antes, **extra)
     except ArquivoMudou as e:
         raise ErroIntegracao(str(e)) from None
     except PermissionError:
         raise ErroIntegracao(f"sem permissão para gravar {curto(leitura.arquivo)}; o arquivo ficou como estava") from None
     except OSError as e:
         raise ErroIntegracao(f"não consegui gravar {curto(leitura.arquivo)} ({type(e).__name__}); o arquivo ficou como estava") from None
-    # confere o que ficou no disco; se não bate, volta o que estava
-    try:
-        depois = ler(alvo)
-        ok = conferir(depois)
-    except ErroIntegracao:
-        ok = False
-    if not ok:
-        if leitura.existe:
-            gravar_atomico(leitura.arquivo, leitura.texto.encode("utf-8"))
-        else:
-            leitura.arquivo.unlink()
-        raise ErroIntegracao(f"{curto(leitura.arquivo)} não ficou como esperado depois de gravar; o arquivo original foi restaurado")
+    if codex:
+        _concluir_codex(alvo, leitura, novo, conferir, preparada, backup)
+    else:
+        # confere o que ficou no disco; se não bate, volta o que estava
+        try:
+            depois = ler(alvo)
+            ok = conferir(depois)
+        except ErroIntegracao:
+            ok = False
+        if not ok:
+            if leitura.existe:
+                gravar_atomico(leitura.arquivo, leitura.texto.encode("utf-8"))
+            else:
+                leitura.arquivo.unlink()
+            raise ErroIntegracao(f"{curto(leitura.arquivo)} não ficou como esperado depois de gravar; o arquivo original foi restaurado")
     log.info("integração %s: %s em %s", alvo.provider, acao, curto(leitura.arquivo))
     return r
 
@@ -489,7 +676,9 @@ def analise_de(provider: str, python: Optional[str] = None) -> dict:
     return analisar(ALVOS[provider], python).como_dict()
 
 
-def instalar(provider: str, dry_run: bool = False, python: Optional[str] = None, nova: bool = False) -> Resultado:
+def instalar(provider: str, dry_run: bool = False, python: Optional[str] = None, nova: bool = False,
+             esperado: Optional[str] = None) -> Resultado:
+    _so_codex(provider, esperado)
     if provider == OPENCODE:
         return integracao_opencode.instalar(dry_run, nova)
     if nova:
@@ -501,14 +690,18 @@ def instalar(provider: str, dry_run: bool = False, python: Optional[str] = None,
         leitura = ler(alvo)
         python = python or python_em_uso(alvo, leitura) or sys.executable
         novo = planejar_instalacao(alvo, leitura, python)
+        importadas = provider == "codex" and bool(_importadas_do_cursor(leitura.dados))  # (planejar já recusou conflitos)
         r = _aplicar(alvo, leitura, novo, "install", dry_run,
-                     lambda d: analisar(alvo, python, d).estado == "configured")
+                     lambda d: analisar(alvo, python, d).estado == "configured", esperado, exigir_previa=importadas)
     r.analise = analisar(alvo, python).como_dict() if not dry_run else None
     r.nota = alvo.nota if r.mudou and not dry_run else ""
+    if importadas:
+        r.nota = NOTA_RECUPERACAO
     return r
 
 
-def remover(provider: str, dry_run: bool = False) -> Resultado:
+def remover(provider: str, dry_run: bool = False, esperado: Optional[str] = None) -> Resultado:
+    _so_codex(provider, esperado)
     if provider == OPENCODE:
         return integracao_opencode.remover(dry_run)
     alvo = ALVOS[provider]
@@ -521,16 +714,23 @@ def remover(provider: str, dry_run: bool = False) -> Resultado:
             raise
         a = analisar(alvo, leitura=leitura)
         novo = planejar_remocao(alvo, leitura)
-        r = _aplicar(alvo, leitura, novo, "uninstall", dry_run,
-                     lambda d: not (set(analisar(alvo, leitura=d).presentes) | set(analisar(alvo, leitura=d).desatualizados)))
+        def sem_as_do_ombro(d: Leitura) -> bool:
+            depois = analisar(alvo, leitura=d)
+            return not (depois.presentes or depois.desatualizados or depois.restritos)
+
+        r = _aplicar(alvo, leitura, novo, "uninstall", dry_run, sem_as_do_ombro, esperado)
+    if a.importadas:
+        r.nota = ("Ficaram as entradas importadas do Cursor: use Reparar integração (install codex) para trocá-las, "
+                  "com prévia.")
     if a.ambiguos:
         r.nota = ("Ficaram entradas que citam o ombro_hook.py de um jeito que o Ombro não reconhece "
                   f"({', '.join(sorted(set(a.ambiguos)))}); remova-as à mão se forem do Ombro.")
     return r
 
 
-def restaurar(provider: str, dry_run: bool = False) -> Resultado:
+def restaurar(provider: str, dry_run: bool = False, esperado: Optional[str] = None) -> Resultado:
     """Volta o arquivo do agente para o último backup. O estado atual vira um backup antes (dá para desfazer)."""
+    _so_codex(provider, esperado)
     if provider == OPENCODE:
         return integracao_opencode.restaurar(dry_run)
     alvo = ALVOS[provider]
@@ -558,6 +758,9 @@ def restaurar(provider: str, dry_run: bool = False) -> Resultado:
             r.diff = "".join(difflib.unified_diff(atual.decode("utf-8", "replace").splitlines(True),
                                                   dados.decode("utf-8", "replace").splitlines(True),
                                                   fromfile=f"{curto(destino)} (agora)", tofile=f"{ultimo.name}"))
+        if provider == "codex":
+            r.base = _marca(atual, dados)
+        _conferir_previa(esperado, r)
         if dry_run or not r.mudou:
             return r
         if atual is not None:
@@ -592,6 +795,10 @@ def _imprimir_analise(a: dict) -> None:
         print(f"  desatualizados: {', '.join(sorted(set(a['desatualizados'])))} (outro caminho ou python; reinstale)")
     if a["ambiguos"]:
         print(f"  ambíguos:     {', '.join(sorted(set(a['ambiguos'])))} (citam ombro_hook.py; o Ombro não mexe neles)")
+    if a.get("importadas"):
+        print(f"  importadas:   {', '.join(sorted(a['importadas']))} (do Cursor, sem efeito no Codex; reinstale com prévia)")
+    if a.get("restritos"):
+        print(f"  restritos:    {', '.join(sorted(set(a['restritos'])))} (hook do Ombro preso a um matcher; reinstale)")
     if a["sobrando"]:
         print(f"  sobrando:     {', '.join(sorted(set(a['sobrando'])))} (eventos que o Ombro não usa mais; reinstale)")
     if not a["hook_existe"]:
@@ -617,9 +824,11 @@ def comando(args) -> int:
                         print()
                     _imprimir_analise(a)
             return 0 if all(a["state"] in ("configured", "not_configured") for a in analises) or acao == "list" else 1
-        fn = {"install": lambda: instalar(provider, args.dry_run, args.python, getattr(args, "new_origin", False)),
-              "uninstall": lambda: remover(provider, args.dry_run),
-              "rollback": lambda: restaurar(provider, args.dry_run)}[acao]
+        esperado = getattr(args, "expect", None)
+        fn = {"install": lambda: instalar(provider, args.dry_run, args.python, getattr(args, "new_origin", False),
+                                          esperado),
+              "uninstall": lambda: remover(provider, args.dry_run, esperado),
+              "rollback": lambda: restaurar(provider, args.dry_run, esperado)}[acao]
         r = fn()
     except ErroIntegracao as e:
         if args.json:
@@ -647,6 +856,8 @@ def comando(args) -> int:
     elif r.dry_run:
         print(f"{nome}: o que mudaria em {r.arquivo} (nada foi gravado):\n")
         print(r.diff or "(arquivo novo)")
+        if r.base:
+            print(f"para confirmar exatamente esta mudança: repita sem --dry-run e com --expect {r.base}")
     else:
         print(f"{nome}: integração {verbo} em {r.arquivo}")
         if r.backup:

@@ -106,9 +106,68 @@ O `release.yml` tem dois jobs:
 Não há secrets: o workflow usa só o `GITHUB_TOKEN`. Pull requests nunca rodam o `release.yml`. Publicar o rascunho
 é sempre manual.
 
+## Fontes da libusb e do runtime GCC
+
+A release `v0.9.0-beta.4` leva, ao lado do DMG, os fontes da libusb v1.0.30 e do runtime GCC 11.3.0 (libquadmath,
+libgfortran e libgcc_s) que vão no app:
+
+| Arquivo | Tamanho (bytes) | SHA-256 |
+| --- | --- | --- |
+| `ombro-v0.9.0-beta.4-fontes.tar.gz` | 144828091 | `40ccb6e4ef71359ef43df1099e68bb2c1a181ff78d1c974d5ef6fe7d393d8f16` |
+| `ombro-v0.9.0-beta.4-fontes.tar.gz.sha256` | 100 | `727390bb7dd8cc2b6d1c93ba04c980d5c877d4daa5b99e377d34ce9f87e5f90a` |
+
+O workflow **não** monta nem anexa o pacote, e ele não entra no Git: quem publica o anexa à mão ao rascunho. Os avisos
+do app (`FONTES_CORRESPONDENTES` no `build_backend.py`) e as notas do rascunho (`release.yml`) apontam para ele, e esses
+links só funcionam depois que o rascunho é publicado com os dois arquivos.
+
+Antes de publicar:
+
+1. Na pasta com os dois arquivos, conferir o pacote:
+
+   ```bash
+   shasum -a 256 -c ombro-v0.9.0-beta.4-fontes.tar.gz.sha256
+   ```
+
+2. Anexar ao rascunho, junto do DMG e do `SHA256SUMS.txt` (pela página da release, ou):
+
+   ```bash
+   gh release upload v0.9.0-beta.4 ombro-v0.9.0-beta.4-fontes.tar.gz ombro-v0.9.0-beta.4-fontes.tar.gz.sha256
+   ```
+
+3. Baixar de volta do rascunho, numa pasta nova, e conferir o que realmente subiu:
+
+   ```bash
+   gh release download v0.9.0-beta.4 --pattern 'ombro-v0.9.0-beta.4-fontes.tar.gz*' --dir conferencia-fontes
+   ```
+
+   ```bash
+   cd conferencia-fontes && shasum -a 256 -c ombro-v0.9.0-beta.4-fontes.tar.gz.sha256 && tar -xzf ombro-v0.9.0-beta.4-fontes.tar.gz && cd ombro-v0.9.0-beta.4-fontes && shasum -a 256 -c SHA256SUMS
+   ```
+
+   São 70 arquivos no `SHA256SUMS`, todos com `OK`.
+
+4. Comparar o DMG **do workflow** com o pacote: a conferência registrada nele foi feita num app montado localmente. Com o
+   DMG montado, rodar `otool -l <biblioteca> | grep uuid` em `Contents/Resources/runtime/lib/python3.14/site-packages/`:
+
+   | Biblioteca | UUID |
+   | --- | --- |
+   | `libusb_package/libusb-1.0.dylib` | `8187E27D-946F-381B-B94A-064013A250D9` |
+   | `numpy/.dylibs/libquadmath.0.dylib` | `6D39D54B-D80E-3218-A095-B81AD0B3BE90` |
+   | `numpy/.dylibs/libgfortran.5.dylib` | `DD0E012A-B6DE-31B1-A28E-260C7B51E595` |
+   | `numpy/.dylibs/libgcc_s.1.1.dylib` | `D9875303-8F38-33D9-A0D3-AB0ADFF3B915` |
+
+   Um UUID diferente quer dizer que a correspondência não está demonstrada: não publicar.
+
+Continuam em aberto (detalhes em `QUESTOES.md`, dentro do pacote; nada disto é parecer jurídico): provar que a libusb e
+a libquadmath podem ser substituídas no app publicado e documentar como, e verificar as assinaturas GPG dos tarballs.
+
+Outra versão não herda o link: sem uma entrada em `FONTES_CORRESPONDENTES` (e no `release.yml`), os avisos e as notas
+não citam pacote nenhum, e é preciso montar e conferir o dela. Numa versão listada, o build falha se o `libusb-package`
+ou o numpy mudarem.
+
 ## Versões
 
-Versionamento semântico, com pré-releases antes da 1.0: `0.9.0-beta.1`, `0.9.0-beta.2`, `0.9.0-beta.3`, `0.9.0`… A versão vive
+Versionamento semântico, com pré-releases antes da 1.0: `0.9.0-beta.1`, `0.9.0-beta.2`, `0.9.0-beta.3`, `0.9.0-beta.4`, `0.9.0`… A versão vive
 em `app/package.json` (o `tauri.conf.json` lê dela), em `app/src-tauri/Cargo.toml` e no `VERSAO` de
 `ombro/__init__.py` (o ombrod e a CLI); as três precisam bater com a tag. Uma tag com `-` vira pré-release no GitHub.
 
@@ -141,6 +200,8 @@ Antes de criar a tag:
 Depois do workflow:
 
 - [ ] O rascunho é uma pré-release com o DMG e o SHA256SUMS; as notas explicam a primeira abertura.
+- [ ] O pacote de fontes e o `.sha256` foram anexados à mão, baixados de volta e conferidos, e os UUIDs do DMG do
+      workflow batem ([Fontes da libusb e do runtime GCC](#fontes-da-libusb-e-do-runtime-gcc)).
 - [ ] Num Mac sem Homebrew nem Python (ou num usuário novo do macOS): baixar, conferir o SHA256, instalar em
       Aplicativos, autorizar a primeira abertura (Abrir Mesmo Assim), integrar um agente, ligar o serviço em segundo plano,
       reiniciar o Mac e conferir que o serviço voltou.

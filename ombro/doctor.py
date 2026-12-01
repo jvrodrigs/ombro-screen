@@ -35,6 +35,7 @@ from typing import Callable, Dict, List, Optional
 
 from config import ConfigInvalida, arquivo_padrao, pasta_ombro, resolver
 from logging_config import curto, logger
+from providers import codex_cli
 
 from . import VERSAO
 from .caminhos import arquivo_socket, permissao_aberta, socket_cabe
@@ -113,12 +114,15 @@ class Ambiente:
     ipc: Callable = chamar  # (metodo, params) -> resultado; levanta DaemonIndisponivel
     executar: Callable = None  # (args) -> stdout|None, com tempo limite
     tem_modulo: Callable = None  # nome -> bool
+    sondar_codex: Callable = None  # () -> codex_cli.Sondagem: onde está a CLI do Codex e a versão dela
 
     def __post_init__(self):
         if self.executar is None:
             self.executar = _executar
         if self.tem_modulo is None:
             self.tem_modulo = _tem_modulo
+        if self.sondar_codex is None:
+            self.sondar_codex = _sondar_codex
 
 
 def _executar(args: List[str]) -> Optional[str]:
@@ -127,6 +131,17 @@ def _executar(args: List[str]) -> Optional[str]:
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
+
+
+def _sondar_codex() -> codex_cli.Sondagem:
+    return codex_cli.sondar(codex_cli.localizar())
+
+
+def _motivo_do_codex(motivo: Optional[str]) -> str:
+    if motivo and motivo.startswith("exit_"):
+        return f"saiu com código {motivo[len('exit_'):]}"
+    return {"timeout": f"não respondeu em {codex_cli.PRAZO_S:g} s", "node_missing": "não encontrou o node",
+            "not_executable": "o arquivo não executa", "no_version": "a saída não traz a versão"}.get(motivo, "falhou")
 
 
 def _tem_modulo(nome: str) -> bool:
@@ -359,21 +374,31 @@ def agentes(amb: Ambiente, daemon: Optional[dict]) -> List[Verificacao]:
     v = []
     for pid, alvo in ALVOS.items():
         a = analisar(alvo)
-        exe = next((shutil.which(e) for e in alvo.executaveis if shutil.which(e)), None)
+        sonda = None
         versao = None
-        if exe:
-            saida = amb.executar([exe, "--version"])
-            versao = sanitizar(saida.splitlines()[0])[:60] if saida else None
+        if pid == "codex":  # pode estar fora do PATH, e "achado" não quer dizer que roda (providers/codex_cli.py)
+            sonda = amb.sondar_codex()
+            versao = sanitizar(sonda.versao)[:60] if sonda.versao else None
+        else:
+            exe = next((shutil.which(e) for e in alvo.executaveis if shutil.which(e)), None)
+            if exe:
+                saida = amb.executar([exe, "--version"])
+                versao = sanitizar(saida.splitlines()[0])[:60] if saida else None
         p = vivos.get(pid, {})
         detalhes = {"installed": a.instalado, "version": versao, "integration": a.estado,
                     "events": f"{len(a.presentes)}/{len(a.eventos)}", "enabled": p.get("enabled"),
                     "capabilities": p.get("capabilities"), "last_event_at": p.get("last_event_at"),
                     "last_collected_at": p.get("last_collected_at"), "collection": p.get("collection")}
+        if sonda:
+            detalhes.update({"binary": sonda.estado, "binary_source": sonda.origem, "binary_reason": sonda.motivo})
+        cli_falhou = bool(sonda) and sonda.estado == codex_cli.FALHOU
         nome = alvo.nome
         if not a.instalado and a.estado == "not_configured":
             v.append(Verificacao(f"provider.{pid}", "providers", SKIP, nome, "não instalado", detalhes=detalhes))
             continue
         base = f"{versao or 'versão desconhecida'}; "
+        if cli_falhou:
+            base = f"CLI encontrada, mas não informou a versão ({_motivo_do_codex(sonda.motivo)}); "
         if a.estado == "invalid":
             st, msg, acao = FAIL, base + (a.erro or "configuração inválida"), f"corrija {a.arquivo}"
         elif a.estado == "conflict":
@@ -389,6 +414,13 @@ def agentes(amb: Ambiente, daemon: Optional[dict]) -> List[Verificacao]:
                     f"python3 -m ombro integrations install {pid}"
         else:
             st, msg, acao = PASS, base + "integração configurada", None
+        if pid == "codex" and a.estado == "partial" and a.importadas:
+            msg = base + "hooks importados do Cursor, que não informam o Codex"
+            acao = "repare em Agentes, ou veja a prévia: python3 -m ombro integrations install codex --dry-run"
+        elif pid == "codex" and a.estado == "configured" and p.get("enabled") and not p.get("last_event_at"):
+            msg += "; nenhum evento do Codex observado pelo ombrod (confira os hooks em /hooks)"
+        if cli_falhou and st == PASS:
+            st, acao = WARN, "confira `codex --version` no Terminal"
         if p.get("collection") == "error":
             st, msg = FAIL if st == PASS else st, msg + "; a coleta está falhando no ombrod"
             acao = acao or "python3 -m ombro providers; rode o ombrod com --debug"

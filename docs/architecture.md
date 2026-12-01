@@ -235,10 +235,15 @@ React (app/src) ──comandos Tauri tipados──► Rust (app/src-tauri)
 
 - Os horários são locais e sem fuso, como no resto do Ombro.
 - A TURZX 5,2" é experimental: a exibição, os quatro layouts, as animações, a reconexão e a troca com a 3,5" foram
-  observados numa tela física. Uma sessão de 15 min 26 s manteve cerca de 4,9 quadros confirmados por segundo, sem
-  erros USB nem reconexões inesperadas. Seguem pendentes providers reais, o app empacotado, a comparação da prévia e a
-  CI remota (incluindo confirmação de Python 3.9); o brilho é indisponível nela
-  ([o registro](protocolo-tur-usb.md#o-que-continua-pendente)). Uma só tela fica ativa por vez.
+  observados numa tela física durante o desenvolvimento (PR5). Uma sessão de 15 min 26 s, com dados demonstrativos,
+  manteve cerca de 4,9 quadros confirmados por segundo, sem erros USB nem reconexões inesperadas.
+- O app 0.9.0-beta.4 instalado teve aceite numa tela TURZX, com Claude Code e Codex reais; o modelo e a revisão física
+  não foram registrados, então o aceite não é atribuído à 5,2"
+  ([o aceite](protocolo-tur-usb.md#confirmado-pelo-tech-lead-app-090-beta4-instalado)). Seguem pendentes Cursor e
+  OpenCode reais, o app empacotado comprovadamente na 5,2", a comparação direta entre a prévia e a tela e a CI remota
+  (incluindo confirmação de Python 3.9). O brilho é indisponível na 5,2"
+  ([o registro](protocolo-tur-usb.md#o-que-continua-pendente)). Uma só tela fica ativa por vez; duas ao mesmo tempo
+  estão fora do escopo.
 - `ombro/medicao.py` é um diagnóstico temporário de tempos, desligado por padrão
   ([como ligar](protocolo-tur-usb.md#diagnóstico-de-tempos-desenvolvimento)).
 - Sem os hooks, o Claude Code não diz se uma sessão parada espera uma resposta ou uma aprovação: as duas

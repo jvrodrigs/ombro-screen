@@ -29,12 +29,11 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.casa = Path(tempfile.mkdtemp(prefix="omhome"))
         self.addCleanup(shutil.rmtree, self.casa, ignore_errors=True)
-        env = {"HOME": str(self.casa), "OMBRO_SCREEN_DIR": str(self.casa / ".ombro-screen")}
+        env = {"HOME": str(self.casa), "OMBRO_SCREEN_DIR": str(self.casa / ".ombro-screen"),
+               "CODEX_HOME": str(self.casa / ".codex"), "CLAUDE_CONFIG_DIR": str(self.casa / ".claude")}
         p = mock.patch.dict(os.environ, env)
         p.start()
         self.addCleanup(p.stop)
-        for var in ("CLAUDE_CONFIG_DIR", "CODEX_HOME"):
-            os.environ.pop(var, None)
         for pasta in (".claude", ".codex", ".cursor"):
             (self.casa / pasta).mkdir()
 

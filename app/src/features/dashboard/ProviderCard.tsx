@@ -91,7 +91,7 @@ export function ProviderCard({ p, onConfigure, now = new Date() }: { p: Provider
       )}
       {p.enabled && p.installed !== false && p.integration === "not_configured" && (
         <div className="stack">
-          <p className="secondary">Instalado, mas sem a integração do Ombro: as sessões não aparecem.</p>
+          {!p.condition_detail && <p className="secondary">Instalado, mas sem a integração do Ombro: as sessões não aparecem.</p>}
           {onConfigure && (
             <Button size="sm" onClick={onConfigure}>
               Configurar integração

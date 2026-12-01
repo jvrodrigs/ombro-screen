@@ -132,6 +132,8 @@ export function providerName(p: Pick<ProviderInfo, "id" | "name">): string {
 export function providerBadge(p: ProviderInfo): { label: string; tone: Tone } {
   if (!p.enabled) return { label: "Desligado", tone: "muted" };
   if (p.collection === "error" && !p.sessions) return { label: "Coleta com erro", tone: "critical" };
+  // Codex com hooks quebrados: sessões observadas antes não fazem a integração parecer saudável
+  if (p.id === "codex" && p.integration === "not_configured" && p.condition_detail) return { label: "Integração com problema", tone: "warning" };
   const base = p.state ? PROVIDER_STATE[p.state] : PROVIDER_STATE.desconhecido;
   return base ?? PROVIDER_STATE.desconhecido;
 }

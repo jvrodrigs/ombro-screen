@@ -407,6 +407,7 @@ class Horario(Base):
 class Diagnostico(Base):
     def doutor(self, **extra):
         from ombro import doctor
+        from providers import codex_cli
 
         snap = self.coletar()
         p = {"id": "opencode", "enabled": True, "condition": snap.condition, "condition_detail": snap.condition_detail,
@@ -416,6 +417,9 @@ class Diagnostico(Base):
         class Amb:
             def executar(self, _argv):
                 return None
+
+            def sondar_codex(self):
+                return codex_cli.Sondagem(codex_cli.AUSENTE)
 
             def ipc(self, *_a):
                 return {"providers": [p]}

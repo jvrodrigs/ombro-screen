@@ -131,15 +131,15 @@ class Integracao(unittest.TestCase):
     def test_nao_instalado_nao_configurado_e_ok(self):
         p, _ = provider(CodexProvider)
         with mock.patch.object(hooks.shutil, "which", return_value=None), mock.patch.object(hooks.Path, "exists", return_value=False), \
-                mock.patch.object(CodexProvider, "configurado", return_value=False):
+                mock.patch.object(CodexProvider, "estado_dos_hooks", return_value="not_configured"):
             self.assertEqual(p.collect().integration, "not_installed")
         p, _ = provider(CodexProvider)
         with mock.patch.object(hooks.shutil, "which", return_value="/usr/local/bin/codex"), \
-                mock.patch.object(CodexProvider, "configurado", return_value=False):
+                mock.patch.object(CodexProvider, "estado_dos_hooks", return_value="not_configured"):
             self.assertEqual(p.collect().integration, "not_configured")
         p, _ = provider(CodexProvider)
         with mock.patch.object(hooks.shutil, "which", return_value=None), mock.patch.object(hooks.Path, "exists", return_value=False), \
-                mock.patch.object(CodexProvider, "configurado", return_value=False):
+                mock.patch.object(CodexProvider, "estado_dos_hooks", return_value="not_configured"):
             p.receber([ev("codex", "SessionStart", 0)])
             self.assertEqual(p.collect().integration, "ok")  # chegou evento: a integração existe (por projeto, talvez)
 

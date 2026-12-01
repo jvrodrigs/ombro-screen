@@ -1,0 +1,45 @@
+{
+  "_origem": "Campos exigidos por codex-rs/hooks/schema/generated/*.command.input.schema.json na tag rust-v0.172.0 (openai/codex, commit 3d86e43b). Valores inventados; os que começam com SEGREDO não podem sair do hook.",
+  "eventos": {
+    "SessionStart": {
+      "obrigatorios": ["cwd", "hook_event_name", "model", "permission_mode", "session_id", "source", "transcript_path"],
+      "detalhe": "startup",
+      "entrada": {"session_id": "sessao-1", "cwd": "/SEGREDO/caminho/projeto-demo", "hook_event_name": "SessionStart", "model": "SEGREDO-modelo", "permission_mode": "default", "transcript_path": "/SEGREDO/transcript.jsonl", "source": "startup"}
+    },
+    "UserPromptSubmit": {
+      "obrigatorios": ["cwd", "hook_event_name", "model", "permission_mode", "prompt", "session_id", "transcript_path", "turn_id"],
+      "detalhe": null,
+      "entrada": {"session_id": "sessao-1", "cwd": "/SEGREDO/caminho/projeto-demo", "hook_event_name": "UserPromptSubmit", "model": "SEGREDO-modelo", "permission_mode": "default", "transcript_path": null, "turn_id": "t1", "prompt": "SEGREDO prompt"}
+    },
+    "PermissionRequest": {
+      "obrigatorios": ["cwd", "hook_event_name", "model", "permission_mode", "session_id", "tool_input", "tool_name", "transcript_path", "turn_id"],
+      "detalhe": null,
+      "entrada": {"session_id": "sessao-1", "cwd": "/SEGREDO/caminho/projeto-demo", "hook_event_name": "PermissionRequest", "model": "SEGREDO-modelo", "permission_mode": "default", "transcript_path": null, "turn_id": "t1", "tool_name": "SEGREDO-ferramenta", "tool_input": {"command": "SEGREDO comando"}}
+    },
+    "PostToolUse": {
+      "obrigatorios": ["cwd", "hook_event_name", "model", "permission_mode", "session_id", "tool_input", "tool_name", "tool_response", "tool_use_id", "transcript_path", "turn_id"],
+      "detalhe": null,
+      "entrada": {"session_id": "sessao-1", "cwd": "/SEGREDO/caminho/projeto-demo", "hook_event_name": "PostToolUse", "model": "SEGREDO-modelo", "permission_mode": "default", "transcript_path": null, "turn_id": "t1", "tool_name": "SEGREDO-ferramenta", "tool_input": {"command": "SEGREDO comando"}, "tool_response": "SEGREDO resposta", "tool_use_id": "u1"}
+    },
+    "PostModelRequest": {
+      "obrigatorios": ["attempt_number", "cwd", "kind", "model", "request_id", "session_id", "thread_id", "transcript_path", "turn_id", "error", "hook_event_name", "response_id", "status", "token_usage"],
+      "detalhe": "failed",
+      "entrada": {"session_id": "sessao-1", "cwd": "/SEGREDO/caminho/projeto-demo", "hook_event_name": "PostModelRequest", "model": "SEGREDO-modelo", "transcript_path": null, "turn_id": "t1", "attempt_number": 1, "kind": "sampling", "request_id": "r1", "thread_id": "th1", "status": "failed", "error": "SEGREDO erro", "response_id": null, "token_usage": null}
+    },
+    "Stop": {
+      "obrigatorios": ["cwd", "hook_event_name", "last_assistant_message", "model", "permission_mode", "session_id", "stop_hook_active", "transcript_path", "turn_id"],
+      "detalhe": null,
+      "entrada": {"session_id": "sessao-1", "cwd": "/SEGREDO/caminho/projeto-demo", "hook_event_name": "Stop", "model": "SEGREDO-modelo", "permission_mode": "default", "transcript_path": null, "turn_id": "t1", "stop_hook_active": false, "last_assistant_message": "SEGREDO mensagem"}
+    },
+    "Interrupt": {
+      "obrigatorios": ["cwd", "hook_event_name", "model", "permission_mode", "session_id", "transcript_path", "turn_id"],
+      "detalhe": null,
+      "entrada": {"session_id": "sessao-1", "cwd": "/SEGREDO/caminho/projeto-demo", "hook_event_name": "Interrupt", "model": "SEGREDO-modelo", "permission_mode": "default", "transcript_path": null, "turn_id": "t1"}
+    },
+    "SessionEnd": {
+      "obrigatorios": ["cwd", "hook_event_name", "reason", "session_id", "transcript_path"],
+      "detalhe": null,
+      "entrada": {"session_id": "sessao-1", "cwd": "/SEGREDO/caminho/projeto-demo", "hook_event_name": "SessionEnd", "transcript_path": null, "reason": "SEGREDO motivo"}
+    }
+  }
+}

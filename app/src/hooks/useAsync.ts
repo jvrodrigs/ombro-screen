@@ -16,19 +16,22 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []): AsyncSt
   const vivo = useRef(true);
   const fnRef = useRef(fn);
   fnRef.current = fn;
+  const pedido = useRef(0); // só a leitura mais nova vale: uma antiga que chega atrasada é descartada
 
   const reload = useCallback(async () => {
+    const meu = ++pedido.current;
+    const vale = () => vivo.current && meu === pedido.current;
     setLoading(true);
     try {
       const r = await fnRef.current();
-      if (vivo.current) {
+      if (vale()) {
         setData(r);
         setError(null);
       }
     } catch (e) {
-      if (vivo.current) setError(errorMessage(e));
+      if (vale()) setError(errorMessage(e));
     } finally {
-      if (vivo.current) setLoading(false);
+      if (vale()) setLoading(false);
     }
   }, []);
 

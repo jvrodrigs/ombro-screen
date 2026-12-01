@@ -353,6 +353,10 @@ export interface IntegrationCheck {
   hook_existe: boolean;
   erro: string | null;
   state: IntegrationState;
+  /** Só o Codex: eventos com as entradas importadas do Cursor (recuperáveis, com prévia). */
+  importadas?: string[];
+  /** Só o Codex: eventos com o hook do Ombro preso a um matcher. */
+  restritos?: string[];
   /** Só o OpenCode: o trecho que você cola na configuração dele (o Ombro não a edita). */
   trecho?: string | null;
 }
@@ -371,6 +375,8 @@ export type IntegrationRunResult =
       backup: string | null;
       check: IntegrationCheck | null;
       note: string;
+      /** Só o Codex: a marca da prévia; confirmar com ela recusa qualquer diferença. */
+      base?: string | null;
     }
   | { ok: false; provider: ProviderId; action: string; error: string };
 

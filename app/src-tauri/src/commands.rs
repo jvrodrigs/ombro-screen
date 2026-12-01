@@ -239,9 +239,10 @@ pub async fn integration_run(
     provider: Provider,
     action: IntegrationAction,
     dry_run: bool,
+    expect: Option<String>,
 ) -> Result<Value> {
     blocking(app, move |o| {
-        let r = backend(o)?.integration(provider, action, dry_run);
+        let r = backend(o)?.integration(provider, action, dry_run, expect.as_deref());
         o.monitor.poke();
         r
     })

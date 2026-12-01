@@ -52,6 +52,17 @@ LOCK = RAIZ / "app" / "backend" / "requirements.lock"
 ENTITLEMENTS = RAIZ / "app" / "backend" / "runtime.entitlements"
 LICENCAS = RAIZ / "app" / "backend" / "licenses"  # textos que nenhum pacote traz completos (LGPL-2.1, da gnu.org)
 
+# Pacote de fontes da libusb e do runtime GCC, anexado à mão à release da mesma versão (docs/distribution.md). Só as
+# versões listadas ganham o link nos avisos; as notas do rascunho (release.yml) repetem o nome e o hash.
+REPOSITORIO = "https://github.com/jvrodrigs/ombro-screen"
+FONTES_CORRESPONDENTES = {
+    "0.9.0-beta.4": {
+        "arquivo": "ombro-v0.9.0-beta.4-fontes.tar.gz",
+        "sha256": "40ccb6e4ef71359ef43df1099e68bb2c1a181ff78d1c974d5ef6fe7d393d8f16",
+        "pacotes": {"libusb-package": "1.0.30.1", "numpy": "2.5.4"},  # os wheels de onde saem as bibliotecas
+    },
+}
+
 PY = "3.14"
 PBS_TAG = "20261110"
 PBS_ARQUIVO = f"cpython-3.14.10+{PBS_TAG}-aarch64-apple-darwin-install_only_stripped.tar.gz"
@@ -499,6 +510,37 @@ def _ambiente_ferramentas() -> dict:
     return env
 
 
+def fontes_correspondentes(versoes: dict) -> list:
+    """A seção dos avisos que aponta o pacote de fontes; vazia numa versão do Ombro sem pacote listado."""
+    versao = json.loads((RAIZ / "app" / "package.json").read_text(encoding="utf-8"))["version"]
+    fontes = FONTES_CORRESPONDENTES.get(versao)
+    if not fontes:
+        return []
+    for nome, esperada in fontes["pacotes"].items():
+        if versoes.get(nome) != esperada:
+            falha(f"o pacote de fontes da {versao} é do {nome} {esperada}, e o app leva o {versoes.get(nome)}")
+    tag = f"v{versao}"
+    arquivo = fontes["arquivo"]
+    baixar = f"{REPOSITORIO}/releases/download/{tag}/{arquivo}"
+    return [
+        "## Fontes correspondentes: libusb e runtime GCC", "",
+        "| Biblioteca no app | Origem | Licença | Texto |", "| --- | --- | --- | --- |",
+        "| libusb_package/libusb-1.0.dylib | libusb v1.0.30 (https://github.com/libusb/libusb/tree/v1.0.30) | "
+        "LGPL-2.1-or-later | LGPL-2.1.txt |",
+        "| numpy/.dylibs/libquadmath.0.dylib | GCC 11.3.0 | LGPL-2.1-or-later | LGPL-2.1.txt; aviso em "
+        "python/numpy/licenses/LICENSE.txt, seção \"Name: libquadmath\" |",
+        "| numpy/.dylibs/libgfortran.5.dylib e libgcc_s.1.1.dylib | GCC 11.3.0 | GPL-3.0-or-later WITH "
+        "GCC-exception-3.1 | python/numpy/licenses/LICENSE.txt, seção \"Name: GCC runtime library\"; o mesmo arquivo "
+        "traz a GCC Runtime Library Exception 3.1 e a GPL-3.0 |", "",
+        f"O pacote de fontes destas quatro bibliotecas é anexado à release {tag}, ao lado do DMG:",
+        f"{REPOSITORIO}/releases/tag/{tag}", "",
+        f"- {arquivo}: {baixar}",
+        f"- {arquivo}.sha256: {baixar}.sha256",
+        f"- SHA-256 do pacote: {fontes['sha256']}", "",
+        "As origens e o que não foi verificado estão em ORIGENS.md e QUESTOES.md, dentro do pacote.", "",
+    ]
+
+
 def avisos(runtime: Path, destino: Path) -> None:
     passo("avisos de terceiros (licenças de tudo o que vai no app)")
     if destino.exists():
@@ -537,9 +579,10 @@ def avisos(runtime: Path, destino: Path) -> None:
     secoes.append(("Python", linhas_py))
 
     # as dependências Python (e as bibliotecas nativas que os wheels trazem: avisos dentro de cada pasta)
-    itens = []
+    itens, versoes = [], {}
     for dist in sorted(site.glob("*.dist-info"), key=lambda d: d.name.lower()):
         nome, versao, licenca = _metadados(dist)
+        versoes[nome.lower()] = versao
         pasta = destino / "python" / nome
         pasta.mkdir(parents=True, exist_ok=True)
         n = _copiar_licencas(dist, pasta)
@@ -553,12 +596,12 @@ def avisos(runtime: Path, destino: Path) -> None:
             falha(f"{nome} {versao} sem os avisos {', '.join(faltam)}")
         extra = {"pycryptodome": "usado só para o DES do formato de pacote da TURZX 5,2\"; partes em BSD-2-Clause e "
                                  "partes em domínio público (LICENSE.rst)",
-                 "numpy": "inclui OpenBLAS, libgfortran e libgcc_s (GPL-3.0 com a exceção de runtime do GCC) e "
-                          "libquadmath (LGPL-2.1, texto em LGPL-2.1.txt)",
+                 "numpy": "inclui OpenBLAS, libgfortran e libgcc_s (GPL-3.0 com a exceção de runtime do GCC, textos "
+                          "em licenses/LICENSE.txt) e libquadmath (LGPL-2.1, texto em LGPL-2.1.txt)",
                  "pillow": "inclui as bibliotecas de imagem que o Pillow embute (FreeType, libjpeg, libpng, libtiff, "
                            "libwebp, HarfBuzz…), com os avisos no mesmo arquivo",
-                 "libusb-package": "inclui a libusb 1.0.30 (LGPL-2.1-or-later, texto em LGPL-2.1.txt; código-fonte em "
-                                   "https://github.com/libusb/libusb, carregada dinamicamente)",
+                 "libusb-package": "inclui a libusb v1.0.30 (LGPL-2.1-or-later, texto em LGPL-2.1.txt; código-fonte em "
+                                   "https://github.com/libusb/libusb/tree/v1.0.30, carregada dinamicamente)",
                  "mascotinhos": "o movimento e o desenho do mascote da telinha; o código é MIT (licenses/LICENSE), o "
                                 "licenses/NOTICE lista as partes derivadas do Ombro Screen, e a JetBrains Mono Bold que "
                                 "vem junto é OFL-1.1 (licenses/mascotinhos/fontes/OFL.txt)"}.get(nome.lower(), "")
@@ -617,8 +660,9 @@ def avisos(runtime: Path, destino: Path) -> None:
              "O Ombro é distribuído sob a licença MIT (texto em OMBRO-LICENSE.txt).", "",
              "O Ombro.app redistribui os componentes abaixo, cada um sob a sua licença. Os textos completos estão nas",
              "pastas indicadas, ao lado deste arquivo. A libusb e a libquadmath (LGPL-2.1) são bibliotecas dinâmicas,",
-             "carregadas em tempo de execução, sem modificação. A biblioteca turing-smart-screen-python (GPL-3.0) não",
-             "vai no app.", ""]
+             "carregadas em tempo de execução. O Ombro não altera o código-fonte delas: os binários são os dos wheels,",
+             "reassinados na montagem. A biblioteca turing-smart-screen-python (GPL-3.0) não vai no app.", ""]
+    texto += fontes_correspondentes(versoes)
     for titulo, linhas in secoes:
         texto += [f"## {titulo}", "", "| Componente | Licença | Texto |", "| --- | --- | --- |"]
         texto += [f"| {a} | {b} | {c} |" for a, b, c in linhas] + [""]

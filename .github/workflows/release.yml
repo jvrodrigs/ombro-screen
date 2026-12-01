@@ -179,6 +179,28 @@ jobs:
           ## Limitações conhecidas
           Veja a seção "Limitações da beta" do README: https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/README.md
           EOF
+          # o pacote de fontes é anexado à mão a este rascunho (docs/distribution.md); cada versão precisa do seu
+          if [ "$VERSAO" = "0.9.0-beta.4" ]; then
+            FONTES="ombro-v0.9.0-beta.4-fontes.tar.gz"
+            FONTES_URL="https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME/$FONTES"
+            cat >> "$RUNNER_TEMP/notas.md" <<EOF
+
+          ## Fontes da libusb e do runtime GCC
+          Ao lado do DMG, nesta release (não é preciso baixar para instalar):
+          - [\`$FONTES\`]($FONTES_URL)
+          - [\`$FONTES.sha256\`]($FONTES_URL.sha256)
+
+          O pacote cobre a libusb [v1.0.30](https://github.com/libusb/libusb/tree/v1.0.30), a libquadmath, a libgfortran
+          e a libgcc_s (GCC 11.3.0) que vão no app, não os outros componentes. As origens e o que não foi verificado
+          estão em \`ORIGENS.md\` e \`QUESTOES.md\`, dentro dele.
+
+          SHA-256 de \`$FONTES\`: \`40ccb6e4ef71359ef43df1099e68bb2c1a181ff78d1c974d5ef6fe7d393d8f16\`
+
+          \`\`\`
+          shasum -a 256 -c $FONTES.sha256
+          \`\`\`
+          EOF
+          fi
           FLAGS=(--draft --verify-tag --title "Ombro $VERSAO" --notes-file "$RUNNER_TEMP/notas.md")
           [ "$PRE" = "true" ] && FLAGS+=(--prerelease)
           gh release create "$GITHUB_REF_NAME" "${FLAGS[@]}" "dist-release/$DMG" dist-release/SHA256SUMS.txt

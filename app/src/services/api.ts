@@ -40,7 +40,8 @@ export interface OmbroApi {
   setBrightness(value: number, persist: boolean): Promise<ConfigUpdateResult>;
   setLayout(layout: string, persist: boolean): Promise<ConfigUpdateResult>;
   integrationsList(): Promise<CliResult<{ integrations: IntegrationCheck[] }>>;
-  integrationRun(provider: ProviderId, action: IntegrationAction, dryRun: boolean): Promise<CliResult<IntegrationRunResult>>;
+  /** `expect`: a marca (`base`) da prévia confirmada; o backend recusa se a mudança já não for aquela. */
+  integrationRun(provider: ProviderId, action: IntegrationAction, dryRun: boolean, expect?: string): Promise<CliResult<IntegrationRunResult>>;
   serviceStatus(): Promise<CliResult<ServiceStatus>>;
   serviceRun(action: Exclude<ServiceAction, "status">, dryRun: boolean): Promise<CliResult<ServiceRunResult>>;
   doctorRun(): Promise<CliResult<DoctorResult>>;
@@ -86,7 +87,7 @@ async function tauriApi(): Promise<OmbroApi> {
     setBrightness: (value, persist) => invoke("display_set_brightness", { value, persist }),
     setLayout: (layout, persist) => invoke("display_set_layout", { layout, persist }),
     integrationsList: () => invoke("integrations_list"),
-    integrationRun: (provider, action, dryRun) => invoke("integration_run", { provider, action, dryRun }),
+    integrationRun: (provider, action, dryRun, expect) => invoke("integration_run", { provider, action, dryRun, expect }),
     serviceStatus: () => invoke("service_run", { action: "status", dryRun: false }),
     serviceRun: (action, dryRun) => invoke("service_run", { action, dryRun }),
     doctorRun: () => invoke("doctor_run"),

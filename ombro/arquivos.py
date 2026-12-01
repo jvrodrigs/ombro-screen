@@ -7,13 +7,16 @@ para onde o link aponta, e o link continua lá.
 
 `assinatura` e `conferir_inalterado` servem para notar que outro programa mexeu no arquivo entre a
 leitura e a gravação (o Claude Code salvando uma preferência, por exemplo): nesse caso não se grava nada.
+
+Limite: conferir e trocar são dois passos, não um compare-and-swap. Quem não participa da trava do Ombro e
+grava no intervalo entre a conferência e o os.replace é substituído sem ser notado.
 """
 from __future__ import annotations
 
 import hashlib
 import os
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple
 
 
 class ArquivoMudou(RuntimeError):
@@ -43,9 +46,12 @@ def conferir_inalterado(caminho: Path, antes: Assinatura) -> None:
         raise ArquivoMudou(f"{Path(caminho).name} mudou enquanto o Ombro trabalhava; nada foi gravado, tente de novo")
 
 
-def gravar_atomico(caminho: Path, dados: bytes, modo: Optional[int] = None, antes: Assinatura = ...) -> Path:
+def gravar_atomico(caminho: Path, dados: bytes, modo: Optional[int] = None, antes: Assinatura = ...,
+                   ao_preparar: Optional[Callable[[Assinatura], None]] = None) -> Path:
     """Grava `dados` em `caminho` (ou no alvo do link). `modo`: permissão de um arquivo novo; um arquivo
     que já existe mantém a sua. Com `antes`, confere que ninguém mexeu no arquivo desde a leitura.
+    `ao_preparar` recebe a assinatura do temporário já pronto, antes da conferência e da troca (a troca a
+    preserva): é com ela que quem chamou reconhece depois o próprio arquivo, sem se fiar no destino.
     Devolve o arquivo gravado."""
     alvo = destino_real(Path(caminho))
     pasta = alvo.parent
@@ -66,6 +72,8 @@ def gravar_atomico(caminho: Path, dados: bytes, modo: Optional[int] = None, ante
         finally:
             os.close(fd)
         os.chmod(tmp, modo_final)
+        if ao_preparar is not None:
+            ao_preparar(assinatura(tmp))
         if antes is not ...:
             conferir_inalterado(alvo, antes)
         os.replace(tmp, alvo)

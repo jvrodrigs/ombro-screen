@@ -581,6 +581,7 @@ class Integracao(unittest.TestCase):
 
     def test_doctor_nao_executa_o_opencode(self):
         from ombro import doctor
+        from providers import codex_cli
 
         chamadas = []
 
@@ -588,6 +589,9 @@ class Integracao(unittest.TestCase):
             def executar(self, argv):
                 chamadas.append(argv)
                 return None
+
+            def sondar_codex(self):
+                return codex_cli.Sondagem(codex_cli.AUSENTE)
 
             def ipc(self, *_a):
                 return {"providers": [{"id": "opencode", "enabled": True, "version": "2.0.17", "condition": "incompatible",

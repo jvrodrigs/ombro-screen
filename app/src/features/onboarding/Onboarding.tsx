@@ -137,13 +137,17 @@ function AgentsStep() {
   const { api, info } = useOmbro();
   const lista = useAsync(() => api.integrationsList(), []);
   const [sel, setSel] = useState<Set<ProviderId>>(new Set());
-  const [confirm, setConfirm] = useState<{ diffs: { provider: ProviderId; file: string; diff: string }[]; error?: string } | null>(null);
+  const [confirm, setConfirm] = useState<{
+    diffs: { provider: ProviderId; file: string; diff: string; base?: string | null }[];
+    error?: string;
+  } | null>(null);
   const [resultado, setResultado] = useState<{ provider: ProviderId; ok: boolean; msg: string }[]>([]);
   const instalar = useAction(async () => {
     const out = [];
     for (const p of sel) {
       try {
-        const r = await api.integrationRun(p, "install", false);
+        const base = confirm?.diffs.find((d) => d.provider === p)?.base;
+        const r = await (base ? api.integrationRun(p, "install", false, base) : api.integrationRun(p, "install", false));
         out.push(r.result.ok ? { provider: p, ok: true, msg: r.result.note || "Integrada." } : { provider: p, ok: false, msg: r.result.error });
       } catch (e) {
         out.push({ provider: p, ok: false, msg: errorMessage(e) });
@@ -162,7 +166,7 @@ function AgentsStep() {
       try {
         const r = await api.integrationRun(p, "install", true);
         if (!r.result.ok) return setConfirm({ diffs: [], error: r.result.error });
-        diffs.push({ provider: p, file: r.result.file, diff: r.result.diff });
+        diffs.push({ provider: p, file: r.result.file, diff: r.result.diff, base: r.result.base });
       } catch (e) {
         return setConfirm({ diffs: [], error: errorMessage(e) });
       }

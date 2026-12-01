@@ -190,7 +190,8 @@ class Agentes(Base):
 
     def test_provider_instalado_sem_integracao(self):
         (self.casa / ".cursor").mkdir()
-        self.which.side_effect = lambda nome: "/usr/local/bin/cursor-agent" if nome == "cursor-agent" else None
+        # **kw: o Codex é procurado pasta por pasta (which com path=)
+        self.which.side_effect = lambda nome, **kw: "/usr/local/bin/cursor-agent" if nome == "cursor-agent" else None
         _, c = self.checks(executar=lambda args: "2026.09.23-abc\n")
         self.assertEqual(c["provider.cursor"]["status"], WARN)
         self.assertIn("integrations install cursor", c["provider.cursor"]["action"])

@@ -2,8 +2,10 @@
 
 **Estado: suporte experimental, com observações em tela física e pendências.** Foram
 [observados numa tela física](#confirmado-pelo-tech-lead-uso-integrado) a exibição do JPEG enviado pelo comando 101, os
-quatro layouts, os Mascotinhos com os estados e as animações, a reconexão e a troca entre a 5,2" e a 3,5". O que falta
-está em [o que continua pendente](#o-que-continua-pendente). Os testes automatizados usam um transporte falso.
+quatro layouts, os Mascotinhos com os estados e as animações, a reconexão e a troca entre a 5,2" e a 3,5". Há também um
+aceite do [app 0.9.0-beta.4 instalado](#confirmado-pelo-tech-lead-app-090-beta4-instalado) numa TURZX, sem modelo nem
+revisão física registrados. O que falta está em [o que continua pendente](#o-que-continua-pendente). Os testes
+automatizados usam um transporte falso.
 
 Três coisas diferentes, que não se confundem aqui:
 
@@ -183,6 +185,26 @@ tela e o transporte real se recusar a existir. Os testes estão em `tests/test_t
 
 Feitos pelo responsável pelo projeto; os dados abaixo são os informados por ele.
 
+### Confirmado pelo Tech Lead: app 0.9.0-beta.4 instalado
+
+Aceite informado em 2026-11-30, com o app instalado e uma tela TURZX. O registro **não diz o modelo nem a revisão
+física** da tela: ele não é atribuído à 5,2" nem substitui os testes da 5,2" abaixo.
+
+| Aprovado no app instalado | Alcance |
+| --- | --- |
+| Interface, Menu Bar, páginas Aparência e Tela | aprovados |
+| Os quatro layouts e os 12 Mascotinhos | aprovados |
+| Prévia no app | aprovada como função do app; **não é** uma comparação direta entre a prévia e a tela |
+| Troca de layout e de mascote | observada na TURZX |
+| Pacotes de animações Vivo e Clássico | aprovados |
+| Preferências ao reabrir o app | persistiram |
+| Claude Code e Codex com sessões reais | confirmados |
+
+Cursor e OpenCode com sessões reais não fazem parte deste aceite.
+
+As seções seguintes são evidências anteriores, do desenvolvimento do suporte à 5,2" (PR5). A sessão de estabilidade
+usou **dados demonstrativos**.
+
 ### Confirmado pelo Tech Lead: uso integrado
 
 | Observado numa tela física | Resultado |
@@ -219,9 +241,11 @@ continua pendente.
 
 - **Duas telas ao mesmo tempo:** fora do escopo (uma só fica ativa).
 - **Brilho na 5,2":** indisponível.
-- **Providers reais** (os agentes de verdade): não testados com a tela.
-- **App Desktop/Tauri empacotado:** não testado com este suporte.
-- **Prévia:** ainda não comparada com a tela física.
+- **Providers reais:** Claude Code e Codex foram confirmados no aceite do app beta.4, numa TURZX de modelo não
+  registrado; Cursor e OpenCode continuam pendentes.
+- **App empacotado na 5,2":** o app beta.4 instalado foi aceito numa TURZX, mas sem registro de que era a 5,2". O DMG do
+  workflow oficial de release não foi testado.
+- **Prévia:** ainda não comparada diretamente com a tela física.
 - **CI remota e confirmação de Python 3.9:** pendentes.
 
 ### Primeiro: PNG pelo 102 (versão anterior do envio)

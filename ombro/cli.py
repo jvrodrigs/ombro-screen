@@ -373,6 +373,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("provider", nargs="?", choices=tuple(NOMES))
     s.add_argument("--dry-run", action="store_true", help="mostrar o que mudaria, sem gravar nada")
     s.add_argument("--python", help="o python que os hooks vão usar (padrão: este)")
+    s.add_argument("--expect", metavar="MARCA", help="codex: só gravar se a mudança for a da prévia (--dry-run)")
     s.add_argument("--new-origin", action="store_true",
                    help="install opencode: registrar outra origem (outra instalação, uma cópia ou um banco trocado)")
 

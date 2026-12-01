@@ -165,16 +165,19 @@ impl Backend {
         self.run_cli_json(&["integrations", "list", "--json"], Duration::from_secs(15))
     }
 
-    pub fn integration(&self, provider: Provider, action: IntegrationAction, dry_run: bool) -> Result<Value> {
+    /// `expect`: a marca da prévia que o usuário confirmou (só o Codex devolve uma).
+    pub fn integration(
+        &self,
+        provider: Provider,
+        action: IntegrationAction,
+        dry_run: bool,
+        expect: Option<&str>,
+    ) -> Result<Value> {
         let writes = matches!(action, IntegrationAction::Install) && !dry_run;
         if writes && let Some(p) = self.location_problem() {
             return Err(AppError::new(ErrorKind::NotAllowed, p));
         }
-        let mut args = vec!["integrations", action.as_str(), provider.as_str()];
-        if dry_run && action != IntegrationAction::Check {
-            args.push("--dry-run");
-        }
-        args.push("--json");
+        let args = integration_args(provider, action, dry_run, expect)?;
         self.run_cli_json(&args, Duration::from_secs(20))
     }
 
@@ -475,9 +478,61 @@ impl DaemonManager {
     }
 }
 
+/// Os argumentos da CLI para uma operação de integração. A marca da prévia só vai numa gravação, e só se for
+/// mesmo uma (64 dígitos hexadecimais): nada vindo da página vira outro argumento.
+fn integration_args<'a>(
+    provider: Provider,
+    action: IntegrationAction,
+    dry_run: bool,
+    expect: Option<&'a str>,
+) -> Result<Vec<&'a str>> {
+    let mut args: Vec<&'a str> = vec!["integrations", action.as_str(), provider.as_str()];
+    if dry_run && action != IntegrationAction::Check {
+        args.push("--dry-run");
+    }
+    if let Some(mark) = expect
+        && !dry_run
+        && action != IntegrationAction::Check
+    {
+        if mark.len() != 64 || !mark.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+            return Err(AppError::new(ErrorKind::NotAllowed, "a marca da prévia não é válida"));
+        }
+        args.extend(["--expect", mark]);
+    }
+    args.push("--json");
+    Ok(args)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn marca_da_previa_so_na_gravacao_e_validada() {
+        let marca = "0123456789abcdef".repeat(4);
+        let com = integration_args(Provider::Codex, IntegrationAction::Install, false, Some(&marca)).unwrap();
+        assert_eq!(
+            com,
+            ["integrations", "install", "codex", "--expect", marca.as_str(), "--json"]
+        );
+        let previa = integration_args(Provider::Codex, IntegrationAction::Install, true, Some(&marca)).unwrap();
+        assert_eq!(previa, ["integrations", "install", "codex", "--dry-run", "--json"]);
+        let conferir = integration_args(Provider::Codex, IntegrationAction::Check, false, Some(&marca)).unwrap();
+        assert_eq!(conferir, ["integrations", "check", "codex", "--json"]);
+        let sem = integration_args(Provider::Cursor, IntegrationAction::Uninstall, false, None).unwrap();
+        assert_eq!(sem, ["integrations", "uninstall", "cursor", "--json"]);
+        for ruim in [
+            "",
+            "abc",
+            "--python=/tmp/x",
+            &"A".repeat(64),
+            &"g".repeat(64),
+            &"a".repeat(65),
+        ] {
+            let r = integration_args(Provider::Codex, IntegrationAction::Install, false, Some(ruim));
+            assert!(r.is_err(), "{ruim}");
+        }
+    }
 
     #[test]
     fn enums_viram_os_argumentos_da_cli() {
@@ -562,7 +617,7 @@ mod real {
         assert!(b.doctor_report().unwrap().contains("Ombro"));
         let s = b.service(ServiceAction::Status, false).unwrap();
         assert_eq!(s["result"]["label"], "com.ombro-screen.daemon");
-        let dry = b.integration(Provider::Codex, IntegrationAction::Install, true);
+        let dry = b.integration(Provider::Codex, IntegrationAction::Install, true, None);
         assert!(dry.is_ok(), "dry-run devolve JSON mesmo quando recusa: {dry:?}");
     }
 }

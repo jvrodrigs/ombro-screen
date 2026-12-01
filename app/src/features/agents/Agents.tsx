@@ -79,11 +79,24 @@ export function Agents() {
 
   const checks = new Map((lista.data?.result.integrations ?? []).map((c) => [c.provider, c]));
   const provs = new Map((snapshot?.providers?.providers ?? []).map((p) => [p.id, p]));
-  const versoes = new Map(
-    (doctor.data?.result.checks ?? [])
-      .filter((c) => c.id.startsWith("provider."))
-      .map((c) => [c.id.slice(9), (c.details?.version as string | null | undefined) ?? null]),
+  const diagnosticos = new Map(
+    (doctor.data?.result.checks ?? []).filter((c) => c.id.startsWith("provider.")).map((c) => [c.id.slice(9), c.details]),
   );
+
+  // A presença vem das integrações e a versão vem do doctor: as duas são relidas juntas, para não se contradizerem.
+  const reler = () => {
+    lista.reload();
+    doctor.reload();
+  };
+
+  /** A versão vinda do doctor. Nunca a de uma leitura anterior: enquanto relê ou se a releitura falhou, não mostra. */
+  const versao = (id: ProviderId, c: IntegrationCheck | undefined): string => {
+    if (doctor.loading) return "conferindo…";
+    if (doctor.error || c?.instalado === false) return "—";
+    const d = diagnosticos.get(id);
+    if (d?.binary === "failed") return "Não confirmada (a CLI falhou)"; // achada, mas não roda (hoje, só o Codex)
+    return (d?.version as string | null | undefined) ?? "—";
+  };
 
   const abrir = async (provider: ProviderId, op: Op) => {
     setFlow({ provider, op, stage: "preview" });
@@ -100,18 +113,21 @@ export function Agents() {
     if (!flow) return;
     setFlow({ ...flow, stage: "running" });
     try {
-      const r = await api.integrationRun(flow.provider, flow.op, false);
+      const base = flow.preview?.base; // confirmar vale para a mudança que foi mostrada, e só para ela
+      const r = await (base
+        ? api.integrationRun(flow.provider, flow.op, false, base)
+        : api.integrationRun(flow.provider, flow.op, false));
       if (!r.result.ok) setFlow({ ...flow, stage: "error", error: r.result.error });
       else setFlow({ ...flow, stage: "done", result: r.result });
     } catch (e) {
       setFlow({ ...flow, stage: "error", error: errorMessage(e) });
     }
-    lista.reload();
+    reler();
   };
 
   const conferir = async (provider: ProviderId) => {
     await api.integrationRun(provider, "check", false).catch(() => undefined);
-    lista.reload();
+    reler();
   };
 
   const ligar = async (provider: ProviderId, v: boolean) => {
@@ -136,7 +152,7 @@ export function Agents() {
         title="Agentes"
         subtitle="As integrações são opcionais e só mudam com a sua confirmação."
         actions={
-          <Button variant="ghost" icon={<RefreshCw size={14} />} pending={lista.loading} onClick={() => lista.reload()}>
+          <Button variant="ghost" icon={<RefreshCw size={14} />} pending={lista.loading || doctor.loading} onClick={reler}>
             Conferir de novo
           </Button>
         }
@@ -158,6 +174,8 @@ export function Agents() {
           const ligado = typeof gravado === "boolean" ? gravado : (config.config?.providers_enabled?.[id] ?? p?.enabled ?? true);
           const desatualizada = c && (c.desatualizados.length > 0 || c.sobrando.length > 0);
           const badge = p ? providerBadge(p) : null;
+          // só entradas importadas: não há o que remover antes de trocá-las (a remoção não as toca)
+          const soImportadas = !!c?.importadas?.length && !c.presentes.length && !c.desatualizados.length && !c.restritos?.length;
           return (
             <Card key={id} className="agent-card" aria-label={PROVIDER_NAMES[id]}>
               <div className="card-title">
@@ -174,7 +192,7 @@ export function Agents() {
                 <KeyValues
                   items={[
                     ["Instalado", c ? (c.instalado ? "Sim" : "Não encontrado neste Mac") : "—"],
-                    ["Versão", plugin ? (p?.version ?? "—") : doctor.loading && !doctor.data ? "conferindo…" : (versoes.get(id) ?? "—")],
+                    ["Versão", plugin ? (p?.version ?? "—") : versao(id, c)],
                     plugin
                       ? ["Plugin", c ? (c.presentes.length ? "Já apareceu" : "Ainda não apareceu") : "—"]
                       : ["Hooks", c ? `${c.presentes.length} de ${c.eventos.length} eventos` : "—"],
@@ -204,6 +222,18 @@ export function Agents() {
                     <Notice tone="critical" title="Entradas que o Ombro não reconhece">
                       {c.file} já cita o ombro_hook.py de um jeito diferente ({c.ambiguos.join(", ")}). Para não apagar algo seu,
                       o Ombro não mexe: ajuste à mão.
+                    </Notice>
+                  )}
+                  {!!c?.importadas?.length && (
+                    <Notice tone="warning" title="Hooks importados do Cursor">
+                      {c.file} tem os hooks do Ombro importados do Cursor ({c.importadas.join(", ")}): eles não informam o Codex.
+                      Reparar mostra a troca antes de gravar.
+                    </Notice>
+                  )}
+                  {!!c?.restritos?.length && (
+                    <Notice tone="warning">
+                      Há hook do Ombro preso a um matcher ({c.restritos.join(", ")}), que não vale para todas as sessões: repare para
+                      movê-lo a um grupo geral.
                     </Notice>
                   )}
                   {desatualizada && <Notice tone="warning">Algumas entradas apontam para outro caminho ou eventos antigos: repare para atualizar.</Notice>}
@@ -236,7 +266,7 @@ export function Agents() {
                         Conferir
                       </Button>
                     )}
-                    {c && (c.state === "configured" || c.state === "partial") && (
+                    {c && (c.state === "configured" || c.state === "partial") && !soImportadas && (
                       <Button variant="danger" onClick={() => abrir(id, "uninstall")}>
                         Remover
                       </Button>
@@ -361,6 +391,7 @@ function FlowBody({ flow, nome }: { flow: Flow; nome: string }) {
       )}
       {flow.op === "uninstall" && <p>Só as entradas do Ombro saem de {p.file}; os seus outros hooks ficam. Antes, um backup é feito.</p>}
       {flow.op === "rollback" && <p>O arquivo volta para o último backup do Ombro. O estado de agora vira um backup (dá para desfazer).</p>}
+      {p.base && p.note && <Notice tone="info">{p.note}</Notice>}
       <Diff text={p.diff || "(arquivo novo)"} />
     </>
   );

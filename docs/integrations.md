@@ -70,7 +70,8 @@ Estados de `check`:
 6. Grava num temporário na mesma pasta, `fsync`, e troca pelo nome final (`os.replace`). Antes da troca,
    confere que ninguém mexeu no arquivo desde a leitura (o agente salvando uma preferência, por exemplo);
    se mexeu, desiste sem gravar.
-7. Relê e confere. Se não ficou como deveria, devolve o conteúdo original.
+7. Relê e confere. Se não ficou como deveria, devolve o conteúdo original. **No Codex não há desfazer
+   automático** (abaixo).
 
 Um arquivo que não existe é criado (`0600`) se a pasta do agente existe; se nem a pasta existe, o Ombro não
 cria pasta de agente: abra o agente uma vez antes.
@@ -91,6 +92,24 @@ têm comentários a preservar.
 - `rollback` restaura o mais recente e, antes, guarda o estado atual como backup: um rollback se desfaz com
   outro rollback. Ele recusa um backup de outro arquivo (outro `CLAUDE_CONFIG_DIR`, por exemplo).
 - O conteúdo dos backups nunca vai para os logs nem para o `doctor --report`.
+
+## Codex: depois de gravar, a recuperação é manual
+
+O Ombro não consegue garantir que desfazer não apagaria o que outro programa acabou de gravar, então não desfaz.
+Se a conferência não passar, ou se o arquivo não for mais o que o Ombro trocou (a prova é a assinatura do
+temporário dele, tirada antes da troca), o comando falha, deixa o arquivo como está e diz o que fazer:
+
+- **só a conferência falhou:** feche o Codex, confira o arquivo e copie o backup indicado (`cp -- BACKUP ARQUIVO`);
+- **conflito** (outro programa gravou ou apagou): compare com `diff -- BACKUP ARQUIVO` antes; copiar o backup
+  apaga a mudança do outro programa;
+- **não havia arquivo antes:** não há backup. Sem conflito, apague-o você mesmo (`rm -i -- ARQUIVO`); com
+  conflito, revise antes.
+
+Os backups ficam em `~/.ombro-screen/backups/integrations/codex/`.
+
+**Limite:** conferir o arquivo e trocá-lo são dois passos, não um compare-and-swap. Um programa que grave
+exatamente entre a última conferência e a troca é substituído sem que o Ombro perceba, e o backup é o do estado
+anterior a essa gravação. Feche o Codex antes de instalar, remover ou desfazer.
 
 ## Falhas tratadas
 
